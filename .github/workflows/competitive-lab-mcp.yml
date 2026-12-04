@@ -1,0 +1,22 @@
+name: Competitive Lab MCP smoke
+on:
+  push:
+    branches: ['competitive-lab/**']
+    paths: ['apps/mcp/lab/**', '.github/workflows/competitive-lab-mcp.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: pnpm --filter deckpal-mcp... --filter @deckpal/sim --filter deckpal install --frozen-lockfile
+      - name: Local authenticated MCP protocol smoke test
+        run: node apps/mcp/lab/smoke.mjs
