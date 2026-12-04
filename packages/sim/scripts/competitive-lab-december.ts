@@ -23,7 +23,7 @@ const a = makeDeck('Meowscarada ex V1.0',list);
 const changes: Record<string,number> = {'me02.5-046':-1,'me03-109':-1,'30th-128':1,'me01-125':1};
 const b = makeDeck('Meowscarada ex V1.1 — evolution consistency',list.map(([id,n])=>[id,n+(changes[id]??0)]));
 const opponents = LAB_DECEMBER.decks.filter(d=>d.ready).map(d=>makeDeck('December: '+d.name+' ('+d.from.date+', '+d.from.record+')',d.list as [string,number][]));
-if(opponents.length!==8) throw new Error('Unexpected number of covered December opponents');
+if(opponents.length!==12) throw new Error('Unexpected number of covered December opponents');
 console.log('Excluded due to coverage:',LAB_DECEMBER.decks.filter(d=>!d.ready).map(d=>d.name));
 console.log('December meta snapshot:', LAB_DECEMBER.asOf);
 console.log('Strict coverage:',JSON.stringify(assertCompleteCoverage([a,b,...opponents])));

@@ -6,6 +6,11 @@ import { scenario, type SideLayout } from '../scenario.js';
 import type { Decision } from '../types.js';
 import { FRAMES, scriptFor } from '../cards/registry.js';
 import { fromIds } from './decks.js';
+import { attackDamage } from '../pilot/knowledge.js';
+import { statics, hasNoAbilities } from '../query.js';
+import { def } from '../context.js';
+import { LAB_DECEMBER } from '../meta/lab-december.js';
+import { assertCompleteCoverage } from '../competitive-lab.js';
 
 const DECK = fromIds('Delta Reign test fixture', [
   ['me06-012', 4], ['me06-013', 3], ['me06-014', 3],
@@ -79,4 +84,68 @@ test('Play Rough: both coin outcomes deal 10 or 30', () => {
     seen.add(damage);
   }
   assert.deepEqual([...seen].sort((a,b) => a-b), [10,30]);
+});
+
+test('Pilot must not estimate Magical Bullet as 240 damage to the Active Pokémon', () => {
+  const g = S(attacker, { active: tank, bench: [tank], damage: { 0: 10 } });
+  assert.equal(attackDamage(g.env,g.state,g.state.p[0].active!,0,0,g.state.p[1].active!,statics(g.env,g.state),0),120);
+});
+
+const D = fromIds('Delta full coverage fixture', [
+  ['me06-080',2],['me06-084',3],['me06-088',3],['me06-090',2],
+  ['me06-094',2],['me06-095',2],['me06-101',4],['me01-104',4],['sv06-025',2],
+  ['sv06-053',2],['me01-127',2],['mee-004',16],['mee-010',16],
+]);
+const fire=FRAMES['mee-004']!.name, lightning=FRAMES['mee-010']!.name;
+const N=(a:SideLayout,b:SideLayout)=>scenario(D,D,[a,b],{},1);
+
+test('Every December opponent has 60 cards and strict script coverage', () => {
+  assert.equal(LAB_DECEMBER.decks.length,12);
+  for(const d of LAB_DECEMBER.decks){
+    assert.equal(d.ready,true);
+    assertCompleteCoverage([fromIds(d.name,d.list as [string,number][])]);
+  }
+});
+
+test('Legendary Pyroduct requires both physical halves and replaces as a single Stadium', () => {
+  const g=N({active:tank,bench:['Froslass'],hand:['Legendary Pyroduct','Legendary Pyroduct','Legendary Pyroduct','Legendary Pyroduct']},{active:tank,bench:['Froslass'],hand:['Risky Ruins']});
+  choose(g,'Legendary Pyroduct');
+  assert.ok(g.state.stadium);
+  const st=g.state.stadium!;
+  assert.ok(st.partner!==undefined);
+  assert.notEqual(def(g.ctx,st.card).id,def(g.ctx,st.partner!).id);
+  assert.equal(hasNoAbilities(g.env,g.state,g.state.p[0].bench[0]!),true);
+  assert.equal(hasNoAbilities(g.env,g.state,g.state.p[1].bench[0]!),true);
+  assert.equal(hasNoAbilities(g.env,g.state,g.state.p[0].active!),false);
+  choose(g,'End turn');
+  choose(g,'Risky Ruins');
+  assert.ok(g.state.p[0].discard.includes(st.card));
+  assert.ok(g.state.p[0].discard.includes(st.partner!));
+});
+
+test('Legendary Pyroduct is not playable with one half alone',()=>{
+  const g=N({active:tank,hand:['Legendary Pyroduct']},{active:tank});
+  assert.ok(!labels(g).some(l=>l.includes('Legendary Pyroduct')));
+});
+
+test('Storm Emerald counts both types across the Active and Bench',()=>{
+  const g=N({active:'Mega Rayquaza ex',bench:[tank],energy:{active:[fire,lightning,fire],0:[lightning]}},{active:tank});
+  choose(g,'Attack: Storm Emerald');
+  assert.equal(g.state.p[1].active!.damage,200);
+});
+
+test('Tasty Rice Ball heals based on copies previously discarded',()=>{
+  const g=N({active:tank,damage:{active:150},discard:['Tasty Rice Ball','Tasty Rice Ball'],hand:['Tasty Rice Ball']},{active:tank});
+  choose(g,'Tasty Rice Ball');
+  assert.equal(g.state.p[0].active!.damage,60);
+});
+
+test('Azurill has a zero-energy attack rather than a free activated Ability',()=>{
+  const g=N({active:'Azurill',bench:[tank]},{active:tank});
+  assert.ok(labels(g).some(l=>l.includes('Attack: Bouncy-Bounce Charge')));
+  assert.ok(!labels(g).some(l=>l.includes('Ability: Bouncy-Bounce Charge')));
+  choose(g,'Attack: Bouncy-Bounce Charge');
+  if(g.decision?.kind==='slots')g.submit([0]);
+  if(g.decision?.kind==='cards')g.submit([0]);
+  assert.equal(g.state.p[0].bench[0]!.energy.length,1);
 });

@@ -272,6 +272,15 @@ export function evalExpr(env: Env, s: GameState, ec: EvalCtx, e: Expr): number {
     const sl = resolveSlot(s, ec, e.damageTakenLastTurn);
     return sl && sl.attackDmgTurn === s.turn - 1 ? (sl.attackDmg ?? 0) : 0;
   }
+  if ('energyInPlay' in e) {
+    const { zone, type } = e.energyInPlay;
+    const units: EnergyUnit[] = [];
+    const all = env.ctx.energyMods ? staticsForEnergy(env, s) : undefined;
+    for (const sl of slotsIn(s, ec.player, zone)) {
+      for (const c of sl.energy) pushUnits(env, sl, c, units, s, all);
+    }
+    return units.filter((u) => unitFits(u, type)).length;
+  }
   if ('energyOn' in e) {
     const sl = resolveSlot(s, ec, e.energyOn);
     if (!sl) return 0;

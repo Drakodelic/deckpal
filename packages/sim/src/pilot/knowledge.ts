@@ -11,8 +11,8 @@
  * (the top cards it stacked on its own deck) is read only when viewer = owner.
  */
 import { def, type Env, type GameContext } from '../context.js';
-import type { Cond, Expr, Filter, PType, Program, Step } from '../dsl.js';
-import { defMatches, evalCond, evalExpr, slotTypes, unitFits, type EvalCtx } from '../eval.js';
+import type { Cond, Expr, Filter, PType, Program, Step, SlotRef, SlotZone } from '../dsl.js';
+import { defMatches, evalCond, evalExpr, resolveSlot, slotsIn, slotMatches, slotTypes, unitFits, type EvalCtx } from '../eval.js';
 import {
   attackCost,
   attackOptions,
@@ -221,21 +221,41 @@ function programDamage(
   depth: number,
   viewer: Player,
 ): number {
+  // A secondary hit is not additional damage to the Defending Pokémon.
+  // For unresolved choices, only count guaranteed targets (not hypothetical KOs).
+  const hits = (to?: SlotRef | { each: SlotZone; filter?: Filter }): boolean => {
+    if (to === undefined) return target.id === ec.defender;
+    if (typeof to === 'object' && 'each' in to)
+      return slotsIn(s, owner, to.each).some(sl => sl.id === target.id && slotMatches(env, sl, to.filter, true, s));
+    if (typeof to === 'object' && 'v' in to) {
+      const v = ec.vars[to.v];
+      return Array.isArray(v) ? v.includes(target.id) : v === target.id;
+    }
+    return resolveSlot(s, ec, to)?.id === target.id;
+  };
   let total = 0;
   for (const st of prog) {
     switch (st.op) {
+      case 'chooseSlots': {
+        const choices = slotsIn(s, owner, st.from).filter(sl => slotMatches(env, sl, st.filter, true, s));
+        const min = evalExpr(env, s, ec, st.min);
+        ec.vars[st.as] = choices.length > 0 && min >= choices.length ? choices.map(sl => sl.id) : [];
+        break;
+      }
       case 'damage': {
+        if (!hits(st.to)) break;
         const amt = evalExpr(env, s, ec, st.amount);
         total += throughPipeline(env, s, attacker, owner, target, amt, all);
         break;
       }
       case 'counters': {
+        if (!hits(st.to)) break;
         const n = evalExpr(env, s, ec, st.n);
         if (!effectsPrevented(env, s, target, owner, 'attack', all, attacker)) total += n * 10;
         break;
       }
       case 'knockOut':
-        if (st.target === 'oppActive' || st.target === 'defender') total += 999;
+        if (hits(st.target) && !effectsPrevented(env, s, target, owner, 'attack', all, attacker)) total += 999;
         break;
       case 'if':
         total += programDamage(env, s, evalCond(env, s, ec, st.cond) ? st.then : (st.else ?? []), ec, attacker, owner, target, all, depth, viewer);

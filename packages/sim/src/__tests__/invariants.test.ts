@@ -33,7 +33,7 @@ function checkZones(g: Game): void {
     add('prizes', ps.prizes);
     add('lost', ps.lost);
     for (const sl of allSlots(ps)) add(`slot ${sl.id}`, slotCards(sl));
-    if (s.stadium && s.stadium.owner === p) add('stadium', [s.stadium.card]);
+    if (s.stadium && s.stadium.owner === p) add('stadium', [s.stadium.card, ...(s.stadium.partner === undefined ? [] : [s.stadium.partner])]);
     add('limbo', s.limbo.filter((c) => g.ctx.owner[c] === p));
     assert.equal(seen.size, g.ctx.iids[p].length, `P${p} has ${seen.size} cards in zones, expected ${g.ctx.iids[p].length}`);
     assert.ok(ps.bench.length <= 5, 'bench over 5');

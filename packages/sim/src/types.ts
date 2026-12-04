@@ -324,7 +324,7 @@ export interface GameState {
   step: string;
   p: [PlayerState, PlayerState];
   nextSlot: number;
-  stadium: { card: number; owner: Player } | null;
+  stadium: { card: number; owner: Player; partner?: number } | null;
   stack: Frame[];
   pending: Pending | null;
   effects: TimedEffect[];

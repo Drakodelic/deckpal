@@ -1,5 +1,5 @@
 /** Audited Limitless tournament snapshot from GitHub Actions run 47299450456; 2026-12-04.
- * Retains all twelve lists, including incompatible opponents. No live fetch at runtime.
+ * Original lists and shares unchanged. Coverage is checked against registered scripts at runtime and in CI.
  */
 export const LAB_DECEMBER = {
   "asOf": "2026-12-04",
@@ -146,38 +146,12 @@ export const LAB_DECEMBER = {
         "record": "8-2",
         "placing": 10
       },
-      "covered": 51,
+      "covered": 60,
       "total": 60,
-      "missing": [
-        {
-          "id": "me06-084",
-          "count": 2,
-          "name": "Mega Rayquaza ex"
-        },
-        {
-          "id": "me06-088",
-          "count": 2,
-          "name": "Talonflame ex"
-        },
-        {
-          "id": "me06-090",
-          "count": 1,
-          "name": "Adventure Lantern"
-        },
-        {
-          "id": "me06-094",
-          "count": 2,
-          "name": "Legendary Pyroduct"
-        },
-        {
-          "id": "me06-095",
-          "count": 2,
-          "name": "Legendary Pyroduct"
-        }
-      ],
+      "missing": [],
       "approx": [],
       "none": [],
-      "ready": false,
+      "ready": true,
       "list": [
         [
           "me01-104",
@@ -283,18 +257,12 @@ export const LAB_DECEMBER = {
         "record": "11-1-1",
         "placing": 1
       },
-      "covered": 59,
+      "covered": 60,
       "total": 60,
-      "missing": [
-        {
-          "id": "me06-088",
-          "count": 1,
-          "name": "Talonflame ex"
-        }
-      ],
+      "missing": [],
       "approx": [],
       "none": [],
-      "ready": false,
+      "ready": true,
       "list": [
         [
           "me01-104",
@@ -797,18 +765,12 @@ export const LAB_DECEMBER = {
         "record": "7-2-1",
         "placing": 14
       },
-      "covered": 57,
+      "covered": 60,
       "total": 60,
-      "missing": [
-        {
-          "id": "me06-088",
-          "count": 3,
-          "name": "Talonflame ex"
-        }
-      ],
+      "missing": [],
       "approx": [],
       "none": [],
-      "ready": false,
+      "ready": true,
       "list": [
         [
           "me01-104",
@@ -1160,23 +1122,12 @@ export const LAB_DECEMBER = {
         "record": "7-2-1",
         "placing": 14
       },
-      "covered": 55,
+      "covered": 60,
       "total": 60,
-      "missing": [
-        {
-          "id": "me06-080",
-          "count": 1,
-          "name": "Azurill"
-        },
-        {
-          "id": "me06-101",
-          "count": 4,
-          "name": "Tasty Rice Ball"
-        }
-      ],
+      "missing": [],
       "approx": [],
       "none": [],
-      "ready": false,
+      "ready": true,
       "list": [
         [
           "me01-104",

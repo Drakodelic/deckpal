@@ -44,8 +44,9 @@ registerCustom('std.discardStadium', (env, s) => {
   const st = s.stadium;
   if (!st) return 'next';
   s.stadium = null;
-  s.p[st.owner].discard.push(st.card);
-  emit(env, { type: 'discard', player: st.owner, cards: [st.card] });
+  const cards = st.partner === undefined ? [st.card] : [st.card, st.partner];
+  s.p[st.owner].discard.push(...cards);
+  emit(env, { type: 'discard', player: st.owner, cards });
   return 'next';
 });
 

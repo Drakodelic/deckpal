@@ -663,6 +663,7 @@ class Renderer {
       return `the number of ${p.face === 'up' ? 'face-up' : 'face-down'}${p.filter ? ` ${noun(p.filter).pl}` : ''} Prize cards ${p.who === 'opp' ? 'your opponent has' : 'you have'}`;
     }
     if ('damageTakenLastTurn' in e) return `the damage ${this.ref(e.damageTakenLastTurn)} took from an attack during your opponent's last turn`;
+    if ('energyInPlay' in e) return `the amount of ${sym(e.energyInPlay.type)} Energy attached to all of ${slotZoneNoun(e.energyInPlay.zone)}`;
     if ('energyOn' in e) return `the amount of ${e.type ? `${sym(e.type)} ` : ''}Energy attached to ${this.ref(e.energyOn)}`;
     if ('countersOn' in e) return `the number of damage counters on ${this.ref(e.countersOn)}`;
     if ('handSize' in e) return `the number of cards in ${owner(e.handSize)} hand`;
@@ -689,6 +690,7 @@ class Renderer {
       return `unit of ${name}`;
     }
     if ('pokemon' in e) return `of ${slotZoneNoun(e.pokemon.zone, e.pokemon.filter)}`;
+    if ('energyInPlay' in e) return `${sym(e.energyInPlay.type)} Energy attached to all of ${slotZoneNoun(e.energyInPlay.zone)}`;
     if ('energyOn' in e) return `${e.type ? `${sym(e.type)} ` : ''}Energy attached to ${this.ref(e.energyOn)}`;
     if ('countersOn' in e) return `damage counter on ${this.ref(e.countersOn)}`;
     if ('count' in e) return `${noun(e.count.filter).sg} in ${zoneOf(e.count.zone, e.count.who)}`;
@@ -1754,6 +1756,7 @@ export function renderCardText(s: CardScript, f: CardFrame | null, problems: str
   if (s.noRecoverFromDiscard) out.push("This card can't be put into your hand or deck from the discard pile");
   if (s.play) out.push(r.program(s.play));
   for (const d of s.statics ?? []) out.push(r.static(d));
+  if (s.pairedStadium) out.push(`You can't play this card by itself. You must combine 2 different ${s.name} cards from your hand to play as 1 Stadium card.`);
   for (const t of s.triggers ?? []) out.push(r.trigger(t, false));
   if (s.stadiumAbility) {
     const w = s.stadiumAbility.when ? `, if ${r.cond(s.stadiumAbility.when)}` : '';
