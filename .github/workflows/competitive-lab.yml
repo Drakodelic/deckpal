@@ -44,6 +44,9 @@ jobs:
       - name: December paired comparison (1200 games per version)
         working-directory: packages/sim
         run: node --import tsx scripts/competitive-lab-december.ts
+      - name: Catalog stage correction regression (pure, no database)
+        working-directory: packages/sim
+        run: node --import tsx --test ../../apps/sync/src/catalog/__tests__/cardCorrections.test.ts
       - name: Simulator regression tests
         run: pnpm --filter @deckpal/sim test
 

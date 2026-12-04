@@ -20,6 +20,7 @@ import {
   cardTextLines,
   NON_ERROR_SUBTYPES, SYNTHESIZED_FACET, TIER_RULE_VERSION, type RawCard, type Facet,
 } from './transform.js';
+import { correctCatalogCard } from './cardCorrections.js';
 import { getOverlay, resolveReleasePriceLink } from './releasePriceLinks.js';
 import { OVERRIDES, overrideVariantLink } from './priceLinkOverrides.js';
 import { catalogSetGroup } from '../prices/linkMatch.js';
@@ -135,7 +136,7 @@ export async function importCatalog(dataDir: string): Promise<ImportSummary> {
   loadEnv();
   const series: RawSeries[] = JSON.parse(readFileSync(join(dataDir, 'series.json'), 'utf-8'));
   const sets: RawSet[] = JSON.parse(readFileSync(join(dataDir, 'sets.json'), 'utf-8'));
-  const cards: RawCard[] = JSON.parse(readFileSync(join(dataDir, 'cards.json'), 'utf-8'));
+  const cards: RawCard[] = (JSON.parse(readFileSync(join(dataDir, 'cards.json'), 'utf-8')) as RawCard[]).map(correctCatalogCard);
 
   const cardsBySet = new Map<string, RawCard[]>();
   for (const c of cards) {

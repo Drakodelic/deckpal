@@ -12,6 +12,9 @@ import { weightedMeta, opponentSeed, type LabMetaPair } from '../../../packages/
 import { DEFAULT_WEIGHTS } from '../../../packages/sim/src/pilot/eval.js';
 import { renderLabDiagnostics } from '../../../packages/sim/src/lab-telemetry.js';
 
+import { generateCandidates } from '../../../packages/sim/src/lab-optimizer.js';
+import { startOptimizer, optimizerStatus, cancelOptimizer, optimizerBusy, savedOptimizerRequest, latestOptimizerId, discardOptimizer } from './optimizer.js';
+
 const entry = z.object({card_id:z.string().min(1).max(50),quantity:z.number().int().min(1).max(60)}).strict();
 const deckSchema = z.object({name:z.string().min(1).max(100),cards:z.array(entry).min(1).max(60)}).strict();
 type List = z.infer<typeof deckSchema>;
@@ -50,12 +53,12 @@ const annotations={readOnlyHint:true,openWorldHint:false,destructiveHint:false,i
 const authMeta={securitySchemes:[{type:'oauth2',scopes:['lab:read']}]};
 let busy=false;
 async function exclusive(fn:()=>Promise<string>){
-  if(busy) return fail('Simulator busy. Retry later.');
+  if(busy||optimizerBusy()) return fail('Simulator busy. Retry later.');
   busy=true;
   try{return ok(await fn());}catch(err){return fail(err);}finally{busy=false;}
 }
 export function buildLabServer(): McpServer {
-  const server=new McpServer({name:'pokemon-competitive-lab',version:'0.4.0'},{instructions:'Read-only simulator. All games are CPU simulations; verify deck legality with DeckPal separately. Meta is a dated snapshot, not live. Strict coverage is mandatory; never interpret bot results as human win rates.'});
+  const server=new McpServer({name:'pokemon-competitive-lab',version:'0.5.1'},{instructions:'Read-only simulator. All games are CPU simulations; verify deck legality with DeckPal separately. Meta is a dated snapshot, not live. Strict coverage is mandatory; never interpret bot results as human win rates.'});
   server.registerTool('get_meta_snapshot',{title:'Get competitive meta snapshot',_meta:authMeta,inputSchema:z.object({}).strict(),description:'List the dated tournament snapshot and representative archetypes, with strict script coverage. This is not live data.',annotations},async()=>ok(JSON.stringify({asOf:LAB_DECEMBER.asOf,window:LAB_DECEMBER.window,source:LAB_DECEMBER.source,decks:LAB_DECEMBER.decks.map(d=>({id:d.id,name:d.name,share:d.share,from:d.from,ready:d.ready,covered:d.covered,missing:d.missing,approx:d.approx,none:d.none}))})));
   server.registerTool('check_simulation_coverage',{title:'Check simulation coverage',_meta:authMeta,description:'Check simulator coverage for a 60-card list of snapshot card IDs. Does not verify tournament legality.',annotations,inputSchema:z.object({deck:deckSchema}).strict()},async args=>{
     try{return ok(JSON.stringify(deckCoverage(deck(args.deck))));}catch(err){return fail(err);}
@@ -94,6 +97,51 @@ export function buildLabServer(): McpServer {
     const completed=rows.map(r=>r.id),missing=ids.filter(id=>!completed.includes(id));
     return JSON.stringify({asOf:LAB_DECEMBER.asOf,pilot:args.pilot,opponentPilot:args.opponent_pilot??args.pilot,baseSeed:args.seed,firstPair:args.first_pair,nextPair:missing.length?null:args.first_pair+args.games_per_opponent/2,requested:ids,completed,missing,stopReason,unsupported:LAB_DECEMBER.decks.filter(d=>!d.ready).map(d=>({id:d.id,share:d.share,missing:d.missing})),weighted:rows.length?weightedMeta(rows):null,complete:missing.length===0,warning:missing.length?'Partial subset only. Do not compare aggregate against a different subset. Retry missing opponents in separate requests.':null});
   }));
+  const even=z.number().int().min(2).max(100).refine(n=>n%2===0);
+  const range=z.object({card_id:z.string().min(1).max(50),min:z.number().int().min(0).max(60),max:z.number().int().min(0).max(60)}).strict();
+  const optimizerSchema=z.object({baseline:deckSchema,ranges:z.array(range).min(2).max(60),candidates:z.number().int().min(1).max(100).default(50),
+      finalists:z.number().int().min(1).max(5).default(3),opponent_ids:z.array(z.string().min(1).max(100)).min(1).max(12).optional(),
+      screen_games:even.default(4),validation_games:even.default(20),seed:z.number().int().min(1).max(2147483647).default(1),
+      validation_seed:z.number().int().min(1).max(2147483647).default(2),validation_pilot:pilotSchema.default('search'),validation_opponent_pilot:pilotSchema.optional(),
+      pair_budget_seconds:z.number().int().min(120).max(600).default(120)}).strict();
+  const mutation={readOnlyHint:false,openWorldHint:false,destructiveHint:false,idempotentHint:false};
+  function launch(args:z.infer<typeof optimizerSchema>,resumeId?:string){
+      if(busy||optimizerBusy())throw new Error('Simulator busy');
+      const ids=args.opponent_ids??LAB_DECEMBER.decks.filter(d=>d.ready).map(d=>d.id);
+      if(new Set(ids).size!==ids.length)throw new Error('Duplicate opponents');
+      const selected=ids.map(id=>{const d=LAB_DECEMBER.decks.find(x=>x.id===id&&x.ready);if(!d)throw new Error('Unsupported opponent: '+id);return {id,share:d.share,deck:opponent(id)};});
+      const baseline=deck(args.baseline);
+      const candidates=generateCandidates(baseline,args.ranges,args.candidates,args.seed);
+      const budget=2*selected.length*(candidates.length*args.screen_games+Math.min(args.finalists,candidates.length)*args.validation_games);
+      if(budget>20000)throw new Error('Job exceeds 20,000 planned A/B games');
+      const vp=args.validation_opponent_pilot??args.validation_pilot;
+      return startOptimizer({baseline,candidates,opponents:selected,screenGames:args.screen_games,validationGames:args.validation_games,
+        finalists:args.finalists,seed:args.seed,validationSeed:args.validation_seed,screenFactory:factory('greedy'),validationFactory:factory(args.validation_pilot,vp),
+        validationPilot:args.validation_pilot,validationOpponentPilot:vp,pairBudgetMs:args.pair_budget_seconds*1000},args,resumeId);
+  }
+  server.registerTool('start_optimization',{title:'Start bounded deck optimization',_meta:authMeta,
+    description:'Generate up to 100 distinct 60-card candidates from explicit ranges. Greedy screening then independent paired validation of finalists. No deck is changed. Optional mounted checkpoint; verify tournament legality in DeckPal.',
+    annotations:mutation,inputSchema:optimizerSchema},async args=>{try{return ok(JSON.stringify(launch(args)));}catch(e){return fail(e);}});
+  server.registerTool('resume_optimization',{title:'Resume interrupted optimizer job',_meta:authMeta,annotations:mutation,
+    description:'Resume the same experiment and seeds from completed matchups. An interrupted matchup is replayed. Requires its saved request and matching engine revision.',
+    inputSchema:z.object({job_id:z.string().uuid()}).strict()},async args=>{
+      try{return ok(JSON.stringify(launch(optimizerSchema.parse(savedOptimizerRequest(args.job_id)),args.job_id)));}catch(e){return fail(e);}
+    });
+  server.registerTool('discard_optimization',{title:'Discard saved optimizer job',_meta:authMeta,annotations:{...mutation,destructiveHint:true},
+    description:'Explicitly discard the latest non-running optimization and its checkpoint. Export results first. Does not change decks.',
+    inputSchema:z.object({job_id:z.string().uuid()}).strict()},async args=>{
+      try{return ok(JSON.stringify(discardOptimizer(args.job_id)));}catch(e){return fail(e);}
+    });
+  server.registerTool('optimization_status',{title:'Get optimizer progress and results',_meta:authMeta,annotations,
+    description:'Read current job progress, comparable completed rankings and optional per-candidate detailed telemetry. Does not start a new job.',
+    inputSchema:z.object({job_id:z.string().uuid().optional(),candidate:z.string().max(100).optional()}).strict()},async args=>{
+    try{return ok(JSON.stringify(optimizerStatus(args.job_id??latestOptimizerId()??'',args.candidate)));}catch(e){return fail(e);}
+  });
+  server.registerTool('cancel_optimization',{title:'Cancel optimizer job',_meta:authMeta,annotations:{readOnlyHint:false,openWorldHint:false,destructiveHint:false,idempotentHint:true},
+    description:'Request cancellation after the current atomic seed pair. Completed results remain readable. Resume or explicitly discard before starting another job.',
+    inputSchema:z.object({job_id:z.string().uuid()}).strict()},async args=>{
+    try{return ok(JSON.stringify(cancelOptimizer(args.job_id)));}catch(e){return fail(e);}
+  });
   return server;
 }
 
@@ -105,7 +153,7 @@ if(!hosts.length||hosts.includes('*')) throw new Error('Explicit host allowlist 
 const app=createMcpExpressApp({host:'0.0.0.0',allowedHosts:hosts});
 const handler=createMcpHandler(()=>buildLabServer());
 const nodeHandler=toNodeHandler(handler);
-app.get('/health',(_req,res)=>{res.json({ok:true,metaAsOf:LAB_DECEMBER.asOf});});
+app.get('/health',(_req,res)=>{res.json({ok:true,version:'0.5.1',metaAsOf:LAB_DECEMBER.asOf});});
 if(origin) app.use('/mcp',mountLabOAuth(app,origin,process.env.LAB_OWNER_PASSWORD,secret));
 else app.use('/mcp',(req,res,next)=>{
   const actual=Buffer.from(req.header('authorization')??'');
