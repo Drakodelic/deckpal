@@ -1,15 +1,24 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 const secret='test-only-credential-not-for-production-123456';
 const port=3715;
 const base='http://127.0.0.1:'+port;
-const child=spawn(process.execPath,['--import','tsx','apps/mcp/lab/server.ts'],{env:{...process.env,LAB_ACCESS_TOKEN:secret,LAB_ALLOWED_HOSTS:'127.0.0.1,localhost',PORT:String(port),LAB_BIND_HOST:'127.0.0.1'},stdio:'inherit'});
-try{
+const dir=mkdtempSync(join(tmpdir(),'lab-checkpoint-'));
+const launch=()=>spawn(process.execPath,['--import','tsx','apps/mcp/lab/server.ts'],{env:{...process.env,LAB_ACCESS_TOKEN:secret,LAB_ALLOWED_HOSTS:'127.0.0.1,localhost',PORT:String(port),LAB_BIND_HOST:'127.0.0.1',LAB_CHECKPOINT_PATH:join(dir,'job.json'),LAB_ENGINE_REVISION:'smoke-v1'},stdio:'inherit'});
+let child=launch();
+async function ready(){
   for(let i=0;i<80;i++){
     try{const r=await fetch(base+'/health');if(r.ok)break;}catch{}
     if(i===79)throw new Error('Lab server failed to start');
     await new Promise(r=>setTimeout(r,250));
   }
+}
+try{
+  await ready();
   const headers={'content-type':'application/json','accept':'application/json, text/event-stream','authorization':'Bearer '+secret};
   const call=async(method,params={})=>{
     const r=await fetch(base+'/mcp',{method:'POST',headers,body:JSON.stringify({jsonrpc:'2.0',id:1,method,params})});
@@ -50,5 +59,31 @@ try{
     await new Promise(r=>setTimeout(r,250));
   }
   assert.equal(done.state,'completed',JSON.stringify(done));assert.equal(done.games,8);assert.equal(done.validation.length,1);
-  console.log('MCP smoke checks passed');
-}finally{child.kill();}
+  assert.equal(done.checkpointEnabled,true);
+  // Cancel a real second job, restart the server, then resume the same job ID.
+  const resumable=await call('tools/call',{name:'start_optimization',arguments:{baseline:deck,ranges:[{card_id:'me06-013',min:3,max:3},{card_id:'mee-001',min:2,max:2}],candidates:1,finalists:1,opponent_ids:['dragapult-ex','mega-rayquaza-ex'],screen_games:20,validation_games:2,seed:31,validation_seed:32,validation_pilot:'greedy'}});
+  assert.ok(!resumable.result.isError,JSON.stringify(resumable.result));
+  const rid=JSON.parse(resumable.result.content[0].text).id;
+  const getStatus=async()=>{const s=await call('tools/call',{name:'optimization_status',arguments:{job_id:rid}});assert.ok(!s.result.isError,JSON.stringify(s.result));return JSON.parse(s.result.content[0].text);};
+  // Wait for the first committed matchup, then interrupt. If the job is already
+  // complete on a very fast runner, retain the completed status across restart.
+  let before;
+  for(let i=0;i<600;i++){
+    before=await getStatus();if(before.games>=40||before.state!=='running')break;
+    await new Promise(r=>setTimeout(r,20));
+  }
+  assert.ok(before.games>=40,JSON.stringify(before));
+  const exited=once(child,'exit');child.kill('SIGKILL');await exited;
+  child=launch();await ready();
+  const recovered=await getStatus();assert.ok(recovered.games>=40);
+  assert.ok(['interrupted','completed'].includes(recovered.state),JSON.stringify(recovered));
+  if(recovered.state==='interrupted'){
+    const resume=await call('tools/call',{name:'resume_optimization',arguments:{job_id:rid}});
+    assert.ok(!resume.result.isError,JSON.stringify(resume.result));
+    assert.equal(JSON.parse(resume.result.content[0].text).id,rid);
+  }
+  let final;
+  for(let i=0;i<600;i++){final=await getStatus();if(final.state!=='running')break;await new Promise(r=>setTimeout(r,100));}
+  assert.equal(final.state,'completed',JSON.stringify(final));assert.equal(final.games,88);assert.equal(final.validation.length,1);
+  console.log('MCP smoke checks passed, including checkpoint restart/recovery');
+}finally{if(child.exitCode===null&&child.signalCode===null){const exited=once(child,'exit');child.kill();await exited;}rmSync(dir,{recursive:true,force:true});}

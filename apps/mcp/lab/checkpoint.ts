@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 const path=process.env.LAB_CHECKPOINT_PATH;
 const revision=process.env.RAILWAY_GIT_COMMIT_SHA??process.env.LAB_ENGINE_REVISION??'lab-v0.5.1';
 export const checkpointEnabled=!!path;
+export const checkpointRevision=revision;
 export function saveCheckpoint<T>(value:T):void {
   if(!path)return;
   mkdirSync(dirname(path),{recursive:true,mode:0o700});
@@ -14,9 +15,9 @@ export function saveCheckpoint<T>(value:T):void {
   const dir=openSync(dirname(path),'r');
   try{fsyncSync(dir);}finally{closeSync(dir);}
 }
-export function loadCheckpoint<T>():T|undefined {
+export function loadCheckpoint<T>():{revision:string;value:T}|undefined {
   if(!path||!existsSync(path))return undefined;
   const stored=JSON.parse(readFileSync(path,'utf8')) as {version:number;revision:string;value:T};
-  if(stored.version!==1||stored.revision!==revision)throw new Error('Checkpoint belongs to a different engine revision; archive it before starting a new experiment');
-  return stored.value;
+  if(stored.version!==1)throw new Error('Unsupported checkpoint format');
+  return {revision:stored.revision,value:stored.value};
 }

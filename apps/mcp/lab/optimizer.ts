@@ -2,7 +2,7 @@
  * Optional atomic checkpoints preserve completed candidates and matchups. No auto-resume on startup.
  */
 import { randomUUID, createHash } from 'node:crypto';
-import { checkpointEnabled, loadCheckpoint, saveCheckpoint } from './checkpoint.js';
+import { checkpointEnabled, checkpointRevision, loadCheckpoint, saveCheckpoint } from './checkpoint.js';
 import { simulatePairedAsync, type DeckInput, type SimulationResult, type PilotFactory } from '../../../packages/sim/src/index.js';
 import { weightedMeta, opponentSeed, type LabMetaPair } from '../../../packages/sim/src/lab-meta.js';
 import { assertCompleteCoverage } from '../../../packages/sim/src/competitive-lab.js';
@@ -12,7 +12,9 @@ type Row={name:string;cards:{card_id:string;quantity:number}[];score:ReturnType<
 type Job={id:string;state:'running'|'completed'|'failed'|'cancelled'|'interrupted';phase:Phase;startedAt:string;finishedAt?:string;error?:string;cancel:boolean;games:number;plannedGames:number;generated:number;candidate?:string;opponent?:string;screen:Row[];validation:Row[];active?:{phase:Phase;name:string;rows:LabMetaPair[]}};
 type Options={baseline:DeckInput;candidates:DeckInput[];opponents:Opp[];screenGames:number;validationGames:number;finalists:number;seed:number;validationSeed:number;screenFactory:PilotFactory;validationFactory:PilotFactory;validationPilot:string;validationOpponentPilot:string;pairBudgetMs:number};
 type Stored={job:Job;request:unknown;fingerprint:string};
-let stored:Stored|undefined=loadCheckpoint<Stored|null>()??undefined;
+const loaded=loadCheckpoint<Stored|null>();
+let stored:Stored|undefined=loaded?.value??undefined;
+let storedRevision=loaded?.revision??checkpointRevision;
 let current:Job|undefined=stored?.job;
 if(current?.state==='running'){current.state='interrupted';current.error='Process stopped; resume explicitly';}
 function persist(){if(stored)saveCheckpoint(stored);}
@@ -29,10 +31,10 @@ export function optimizerStatus(id:string,detail?:string){
   const {screen,validation,cancel,active,...state}=j;
   const sort=(rows:Row[])=>[...rows].sort((a,b)=>b.score.scoreB-a.score.scoreB||a.name.localeCompare(b.name));
   const row=detail?[...validation,...screen].find(r=>r.name===detail):undefined;
-  return {...state,checkpointEnabled,committedMatchups:active?.rows.length??0,cancellationRequested:cancel,screen:sort(screen).map(brief),validation:sort(validation).map(brief),detail:row??null,
-    caveat:'CPU only; ranking is exploratory, validation is a separate seed. No deck is saved. Durability requires a mounted LAB_CHECKPOINT_PATH. Only the latest job is retained; at most the unfinished matchup is replayed. Verify tournament legality separately.'};
+  return {...state,checkpointEnabled,checkpointRevision:storedRevision,resumable:storedRevision===checkpointRevision,committedMatchups:active?.rows.length??0,cancellationRequested:cancel,screen:sort(screen).map(brief),validation:sort(validation).map(brief),detail:row??null,
+    request:stored?.request,caveat:'CPU only; ranking is exploratory, validation is a separate seed. No deck is saved. Durability requires a mounted LAB_CHECKPOINT_PATH. Only the latest job is retained; at most the unfinished matchup is replayed. Verify tournament legality separately.'};
 }
-export function discardOptimizer(id:string){const j=requireJob(id);if(j.state==='running')throw new Error('Cancel and wait before discarding');saveCheckpoint(null);stored=undefined;current=undefined;return {discarded:id};}
+export function discardOptimizer(id:string){const j=requireJob(id);if(j.state==='running')throw new Error('Cancel and wait before discarding');saveCheckpoint(null);stored=undefined;current=undefined;storedRevision=checkpointRevision;return {discarded:id};}
 export function cancelOptimizer(id:string){const j=requireJob(id);if(j.state==='running')j.cancel=true;return optimizerStatus(id);}
 export function startOptimizer(o:Options,request:unknown,resumeId?:string){
   if(optimizerBusy())throw new Error('Optimizer busy');
@@ -44,15 +46,16 @@ export function startOptimizer(o:Options,request:unknown,resumeId?:string){
   if(resumeId){
     j=requireJob(resumeId);
     if(j.state==='completed')throw new Error('Job is already completed');
+    if(storedRevision!==checkpointRevision)throw new Error('Checkpoint belongs to another engine revision; export results before discarding');
     if(!stored||stored.fingerprint!==fingerprint)throw new Error('Checkpoint experiment does not match the requested configuration');
     j.state='running';j.cancel=false;delete j.error;delete j.finishedAt;
   }else{
     if(current&&['interrupted','failed','cancelled'].includes(current.state))throw new Error('Resume the previous job or explicitly discard it before starting another');
     j={id:randomUUID(),state:'running',phase:'screen',startedAt:new Date().toISOString(),cancel:false,games:0,generated:o.candidates.length,
       plannedGames:2*o.opponents.length*(o.candidates.length*o.screenGames+Math.min(o.finalists,o.candidates.length)*o.validationGames),screen:[],validation:[]};
-    stored={job:j,request,fingerprint};current=j;
+    stored={job:j,request,fingerprint};current=j;storedRevision=checkpointRevision;
   }
-  persist();
+  try{persist();}catch(e){j.state='failed';j.error='Checkpoint write failed: '+String(e);throw e;}
   const stop=Date.now()+6*60*60*1000;
   const check=()=>{if(j.cancel)throw new Error('Cancelled');if(Date.now()>=stop)throw new Error('Job reached six-hour limit');};
   async function evaluate(candidate:DeckInput,phase:Phase){
