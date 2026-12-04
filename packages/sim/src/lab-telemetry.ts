@@ -62,14 +62,17 @@ export function labObserver(seat: Player) {
       if(hit.targets.size>=2&&hit.active!==null&&hit.targets.has(hit.active)&&hit.bench>0){m.dualHits++;m.firstTwoTargets??=hit.turn;}
       hit=null;
     }
-    const first=g.state.first;
+    const start=g.events.find(e=>e.type==='go_first');
+    const first=start?.type==='go_first'?start.player:g.state.first;
     for(const e of g.events){
       if(e.type==='tiebreaker_game')break;
       if(e.type==='turn_start'){flush();t=e.turn;if(e.player===seat)m.reachedTurn=Math.max(m.reachedTurn,own(t,seat,first));}
       else if(e.type==='end_turn'){flush();}
       else if(e.type==='play_to_active'||e.type==='play_to_bench'||e.type==='evolve'){
         tops.set(e.slot,e.card);if(e.type==='play_to_active')active[e.player]=e.slot;
-        if(e.type==='evolve'&&e.player===seat&&target(g,e.card))m.evolved??=own(t,seat,first);
+        if(e.type==='evolve'&&e.player===seat&&target(g,e.card)){
+          const turn=own(t,seat,first);m.evolved=m.evolved===null?turn:Math.min(turn,m.evolved);
+        }
       }
       else if(e.type==='promote')active[e.player]=e.slot;
       else if(e.type==='retreat'||e.type==='switch')active[e.player]=e.to;
