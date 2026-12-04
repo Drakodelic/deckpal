@@ -75,7 +75,17 @@ export function mountLabOAuth(app:Express, origin:string, password:string|undefi
     clean(codes);if(codes.size>=1000){error(res,'temporarily_unavailable',503);return;}
     const code=random();codes.set(sha(code),{...g,expires:Date.now()+120000});
     const dest=new URL(g.redirect);dest.searchParams.set('code',code);dest.searchParams.set('iss',origin);if(g.state)dest.searchParams.set('state',g.state);
-    res.set('Referrer-Policy','no-referrer').redirect(303,dest.href);
+    // End the form POST on our own origin. Chromium can block a cross-origin
+    // redirect in a form submission even if the server returned a valid code.
+    // Navigate from a new document instead, preserving the tight form CSP.
+    const scriptNonce=random();
+    res.set({
+      'Content-Security-Policy':"default-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'; style-src 'unsafe-inline'; script-src 'nonce-"+scriptNonce+"'",
+      'Referrer-Policy':'no-referrer','Cache-Control':'no-store',
+      'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY',
+    }).status(200).type('html').send(
+      '<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Autorización correcta</title><body style="font:18px system-ui;max-width:440px;margin:60px auto;padding:20px"><h1>Autorización correcta</h1><p>Tu contraseña fue validada. Estamos regresando a ChatGPT para completar la conexión.</p><p><a id="continue" rel="noreferrer" href="'+esc(dest.href)+'">Continuar a ChatGPT</a></p><script nonce="'+scriptNonce+'">setTimeout(function(){location.replace(document.getElementById("continue").href)},700)</script></body></html>'
+    );
   });
   app.post('/token',express.urlencoded({extended:false,limit:'8kb'}),(req,res)=>{
     if(!available(res)||!admission(res))return;
