@@ -20,6 +20,8 @@ import { FRAMES as STD_NEW } from './std-new.js';
 import { FRAMES as TREVENANT } from './trevenant.js';
 import { FRAMES as ZOROARK } from './zoroark.js';
 
+import { FRAMES as DELTA_REIGN } from './delta-reign.js';
+
 export const EXTRA_FRAMES: Record<string, CardFrame> = {
   ...BLAZIKEN,
   ...CHARIZARD,
@@ -36,4 +38,5 @@ export const EXTRA_FRAMES: Record<string, CardFrame> = {
   ...STD_NEW,
   ...TREVENANT,
   ...ZOROARK,
+  ...DELTA_REIGN,
 };
