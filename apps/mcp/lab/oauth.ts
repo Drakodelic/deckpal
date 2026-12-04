@@ -14,12 +14,12 @@ const str=(x:unknown)=>typeof x==='string'?x:'';
 const eq=(a:string,b:string)=>{const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y);};
 const esc=(s:string)=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 type Grant={client:string;redirect:string;challenge:string;state:string;resource:string;expires:number};
-export function mountLabOAuth(app:Express, origin:string, password:string|undefined) {
+export function mountLabOAuth(app:Express, origin:string, password:string|undefined, signingSecret:string|undefined) {
   const u=new URL(origin);
   if(u.origin!==origin||u.protocol!=='https:'&&!(u.protocol==='http:'&&u.hostname==='127.0.0.1')) throw Error('LAB_PUBLIC_ORIGIN must be an exact HTTPS origin');
   const resource=origin+'/mcp';
-  const enabled=Boolean(password && Buffer.byteLength(password)>=32 && Buffer.byteLength(password)<=256);
-  const key=enabled?Buffer.from(hkdfSync('sha256',Buffer.from(password!),Buffer.from(origin),Buffer.from('competitive-lab/oauth/v1'),32)):randomBytes(32);
+  const enabled=Boolean(password && Buffer.byteLength(password)>=32 && Buffer.byteLength(password)<=256 && signingSecret && Buffer.byteLength(signingSecret)>=32);
+  const key=enabled?Buffer.from(hkdfSync('sha256',Buffer.from(signingSecret!),Buffer.from(origin),Buffer.from('competitive-lab/oauth/v1'),32)):randomBytes(32);
   const mac=(s:string)=>b64(createHmac('sha256',key).update(s).digest());
   const sign=(v:object)=>{const body=b64(Buffer.from(JSON.stringify(v)));return body+'.'+mac(body);};
   function read(token:string):Record<string,unknown>|null {
