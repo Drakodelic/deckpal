@@ -1,5 +1,6 @@
 /** Standalone Competitive Lab MCP. No database, account token, or external network calls. */
 import { timingSafeEqual } from 'node:crypto';
+import { mountLabOAuth } from './oauth.js';
 import { createMcpExpressApp } from '@modelcontextprotocol/express';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
@@ -66,14 +67,16 @@ export function buildLabServer(): McpServer {
 }
 
 const secret=process.env.LAB_ACCESS_TOKEN;
-if(!secret || Buffer.byteLength(secret)<32) throw new Error('LAB_ACCESS_TOKEN must be at least 32 bytes.');
+const origin=process.env.LAB_PUBLIC_ORIGIN;
+if(!origin && (!secret || Buffer.byteLength(secret)<32)) throw new Error('LAB_ACCESS_TOKEN must be at least 32 bytes.');
 const hosts=(process.env.LAB_ALLOWED_HOSTS??'localhost,127.0.0.1').split(',').map(h=>h.trim()).filter(Boolean);
 if(!hosts.length||hosts.includes('*')) throw new Error('Explicit host allowlist required.');
 const app=createMcpExpressApp({host:'0.0.0.0',allowedHosts:hosts});
 const handler=createMcpHandler(()=>buildLabServer());
 const nodeHandler=toNodeHandler(handler);
 app.get('/health',(_req,res)=>{res.json({ok:true,metaAsOf:LAB_DECEMBER.asOf});});
-app.use('/mcp',(req,res,next)=>{
+if(origin) app.use('/mcp',mountLabOAuth(app,origin,process.env.LAB_OWNER_PASSWORD));
+else app.use('/mcp',(req,res,next)=>{
   const actual=Buffer.from(req.header('authorization')??'');
   const expected=Buffer.from('Bearer '+secret);
   if(actual.length!==expected.length||!timingSafeEqual(actual,expected)){res.status(401).end();return;}
