@@ -29,5 +29,12 @@ try{
   assert.ok(meta.result.content[0].text.includes('asOf'));
   const coverage=await call('tools/call',{name:'check_simulation_coverage',arguments:{deck:{name:'fixture',cards:[{card_id:'me06-014',quantity:3},{card_id:'mee-001',quantity:57}]}}});
   assert.equal(JSON.parse(coverage.result.content[0].text).covered,60);
+  const deck={name:'Meowscarada V5A',cards:[["me06-012",4],["me06-013",2],["me06-014",3],["me02.5-046",2],["sv06-053",2],["sv06-095",2],["me02.5-016",1],["me02.5-142",1],["me03-062",1],["me02.5-039",1],["me02.5-192",4],["me02.5-183",2],["me02-087",2],["sv10.5w-084",2],["me02.5-184",4],["30th-126",3],["30th-128",4],["me01-125",3],["me02.5-196",2],["me02.5-181",1],["me03-109",1],["me01-127",3],["me03-086",4],["mee-001",3],["mee-015",2],["sv05-162",1]].map(([card_id,quantity])=>({card_id,quantity}))};
+  const simArgs={opponent_id:'dragapult-ex',games:2,seed:712601,first_pair:4,pilot:'greedy'};
+  const sim=await call('tools/call',{name:'simulate_battles',arguments:{deck,...simArgs}});
+  assert.ok(!sim.result.isError,JSON.stringify(sim.result));const output=sim.result.content[0].text;
+  assert.match(output,/MEOWSCARADA TELEMETRY/);assert.match(output,/"firstBullet"/);assert.match(output,/Seed pairs: first=4, next=5/);
+  const cmp=await call('tools/call',{name:'compare_decks',arguments:{a:deck,b:{...deck,name:'Identical control'},...simArgs}});
+  assert.ok(!cmp.result.isError,JSON.stringify(cmp.result));assert.equal(cmp.result.content[0].text.split('MEOWSCARADA TELEMETRY').length,3);
   console.log('MCP smoke checks passed');
 }finally{child.kill();}
