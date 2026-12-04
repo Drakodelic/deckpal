@@ -19,7 +19,8 @@ try{
  const {client_id}=await rr.json();
  const code_verifier=randomBytes(32).toString('base64url'),code_challenge=createHash('sha256').update(code_verifier).digest('base64url');
  const q={client_id,redirect_uri,resource,response_type:'code',code_challenge,code_challenge_method:'S256',scope:'lab:read',state:'test-state'};
- const authorize=async()=>{const page=await fetch(origin+'/authorize?'+new URLSearchParams(q));assert.equal(page.status,200);const html=await page.text();return html.match(/name="nonce" value="([^"]+)"/)[1];};
+ const authorize=async()=>{const page=await fetch(origin+'/authorize?'+new URLSearchParams(q));assert.equal(page.status,200);assert.equal(page.headers.get('referrer-policy'),'same-origin');const html=await page.text();return html.match(/name="nonce" value="([^"]+)"/)[1];};
+ assert.equal((await post('/authorize',{nonce:await authorize(),password},{origin:'https://example.com'})).status,403);
  assert.equal((await post('/authorize',{nonce:await authorize(),password:'wrong'},{origin})).status,403);
  const ar=await post('/authorize',{nonce:await authorize(),password},{origin});assert.equal(ar.status,303);
  const u=new URL(ar.headers.get('location'));assert.equal(u.origin,'https://chatgpt.com');assert.equal(u.searchParams.get('iss'),origin);assert.equal(u.searchParams.get('state'),'test-state');
