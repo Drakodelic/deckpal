@@ -41,8 +41,23 @@ jobs:
       - name: Paired comparison (600 games per version)
         working-directory: packages/sim
         run: node --import tsx scripts/competitive-lab-compare.ts
-      - name: December paired comparison (800 games per version)
+      - name: December paired comparison (1200 games per version)
         working-directory: packages/sim
         run: node --import tsx scripts/competitive-lab-december.ts
       - name: Simulator regression tests
         run: pnpm --filter @deckpal/sim test
+
+  pilot-calibration:
+    needs: sim
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: pnpm --filter @deckpal/sim install --frozen-lockfile
+      - name: Paired mirror benchmark (96 games)
+        working-directory: packages/sim
+        run: node --import tsx scripts/competitive-lab-pilots.ts

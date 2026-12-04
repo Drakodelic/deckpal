@@ -96,7 +96,7 @@ const D = fromIds('Delta full coverage fixture', [
   ['me06-094',2],['me06-095',2],['me06-101',4],['me01-104',4],['sv06-025',2],
   ['sv06-053',2],['me01-127',2],['mee-004',16],['mee-010',16],
 ]);
-const fire=FRAMES['mee-004']!.name, lightning=FRAMES['mee-010']!.name;
+const fire=FRAMES['mee-010']!.name, lightning=FRAMES['mee-004']!.name;
 const N=(a:SideLayout,b:SideLayout)=>scenario(D,D,[a,b],{},1);
 
 test('Every December opponent has 60 cards and strict script coverage', () => {
