@@ -41,5 +41,8 @@ jobs:
       - name: Paired comparison (600 games per version)
         working-directory: packages/sim
         run: node --import tsx scripts/competitive-lab-compare.ts
+      - name: December paired comparison (800 games per version)
+        working-directory: packages/sim
+        run: node --import tsx scripts/competitive-lab-december.ts
       - name: Simulator regression tests
         run: pnpm --filter @deckpal/sim test
