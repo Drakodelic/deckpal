@@ -38,5 +38,8 @@ jobs:
         run: |
           node --import tsx --test src/__tests__/competitive-lab.test.ts
           node --import tsx scripts/competitive-lab-benchmark.ts
+      - name: Paired comparison (600 games per version)
+        working-directory: packages/sim
+        run: node --import tsx scripts/competitive-lab-compare.ts
       - name: Simulator regression tests
         run: pnpm --filter @deckpal/sim test
