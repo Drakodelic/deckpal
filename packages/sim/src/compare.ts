@@ -47,6 +47,7 @@ export interface PairedOptions {
   /** CONTINUATION: the first seed pair to play (see SimulateOptions.firstPair). Default 0. */
   firstPair?: number;
   pilotFactory?: PilotFactory;
+  labTelemetry?: boolean;
   /** For BOTH versions together: stop starting new seed pairs once this much time is spent. */
   timeBudgetMs?: number;
   maxTurns?: number;
@@ -80,6 +81,7 @@ export function runPaired(opts: PairedOptions): PairedSimulation {
     seed: opts.seed,
     firstPair: opts.firstPair,
     pilotFactory: opts.pilotFactory,
+    labTelemetry: opts.labTelemetry,
     maxTurns: opts.maxTurns,
     maxDecisions: opts.maxDecisions,
     deadline: opts.deadline,
