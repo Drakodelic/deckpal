@@ -29,6 +29,10 @@ try{
  assert.equal((await post('/token',body)).status,400);
  const mcp=async token=>fetch(resource,{method:'POST',headers:{'content-type':'application/json','accept':'application/json, text/event-stream',authorization:'Bearer '+token},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/list',params:{}})});
  assert.equal((await mcp(key)).status,401);assert.equal((await mcp(access_token+'x')).status,401);
- const mr=await mcp(access_token);assert.equal(mr.status,200);assert.ok((await mr.text()).includes('simulate_battles'));
+ const mr=await mcp(access_token);assert.equal(mr.status,200);const wire=await mr.text();
+ const result=JSON.parse(wire.startsWith('{')?wire:wire.split(/\r?\n/).find(l=>l.startsWith('data:')).slice(5));
+ assert.equal(result.result.tools.length,4);
+ for(const tool of result.result.tools){assert.ok(tool.title);assert.deepEqual(tool._meta.securitySchemes,[{type:'oauth2',scopes:['lab:read']}]);assert.equal(tool.inputSchema.type,'object');}
+ assert.ok(result.result.tools.some(t=>t.name==='simulate_battles'));
  console.log('OAuth discovery, redirect allowlist, login, PKCE, one-time code and token gate passed');
 }finally{child.kill();}
