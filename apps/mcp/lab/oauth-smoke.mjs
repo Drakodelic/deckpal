@@ -22,8 +22,11 @@ try{
  const authorize=async()=>{const page=await fetch(origin+'/authorize?'+new URLSearchParams(q));assert.equal(page.status,200);assert.equal(page.headers.get('referrer-policy'),'same-origin');const html=await page.text();return html.match(/name="nonce" value="([^"]+)"/)[1];};
  assert.equal((await post('/authorize',{nonce:await authorize(),password},{origin:'https://example.com'})).status,403);
  assert.equal((await post('/authorize',{nonce:await authorize(),password:'wrong'},{origin})).status,403);
- const ar=await post('/authorize',{nonce:await authorize(),password},{origin});assert.equal(ar.status,303);
- const u=new URL(ar.headers.get('location'));assert.equal(u.origin,'https://chatgpt.com');assert.equal(u.searchParams.get('iss'),origin);assert.equal(u.searchParams.get('state'),'test-state');
+ const ar=await post('/authorize',{nonce:await authorize(),password},{origin});assert.equal(ar.status,200);
+ const success=await ar.text();assert.ok(success.includes('Autorización correcta'));
+ assert.ok(ar.headers.get('content-security-policy').includes("form-action 'none'"));
+ const href=success.match(/id="continue" rel="noreferrer" href="([^"]+)"/)[1].replaceAll('&amp;','&');
+ const u=new URL(href);assert.equal(u.origin,'https://chatgpt.com');assert.equal(u.searchParams.get('iss'),origin);assert.equal(u.searchParams.get('state'),'test-state');
  const body={client_id,redirect_uri,resource,grant_type:'authorization_code',code:u.searchParams.get('code'),code_verifier};
  const tr=await post('/token',body);assert.equal(tr.status,200);const {access_token,expires_in}=await tr.json();assert.ok(expires_in>0);
  assert.equal((await post('/token',body)).status,400);
