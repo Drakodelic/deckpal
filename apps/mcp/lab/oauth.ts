@@ -62,15 +62,15 @@ export function mountLabOAuth(app:Express, origin:string, password:string|undefi
     if(!g){error(res,'invalid_request');return;}
     clean(pending);if(pending.size>=1000){error(res,'temporarily_unavailable',503);return;}
     const nonce=random();pending.set(sha(nonce),g);
-    res.set({'Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; style-src 'unsafe-inline'",'Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY'});
+    res.set({'Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; style-src 'unsafe-inline'",'Referrer-Policy':'same-origin','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY'});
     res.type('html').send('<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Competitive Lab</title><body style="font:18px system-ui;max-width:440px;margin:60px auto;padding:20px"><h1>Pokémon Competitive Lab</h1><p>Autorizar a ChatGPT a consultar el meta y ejecutar simulaciones. No modifica tu colección ni tus mazos.</p><form method="post" action="/authorize"><input type="hidden" name="nonce" value="'+esc(nonce)+'"><label>Contraseña de acceso del propietario<br><input name="password" type="password" required autocomplete="current-password" maxlength="256" style="width:100%;padding:8px"></label><p><button type="submit">Autorizar conexión</button></p></form></body></html>');
   });
   app.post('/authorize',express.urlencoded({extended:false,limit:'4kb'}),(req,res)=>{
     if(!available(res)||!admission(res))return;
-    if(req.get('origin')!==origin){error(res,'invalid_request',403);return;}
+    if(req.get('origin')!==origin){res.status(403).json({error:'invalid_request',error_description:'Authorization form origin rejected. Restart the connection in a new tab.'});return;}
     if(!loginAllowed()){error(res,'temporarily_unavailable',429);return;}
     const n=sha(str(req.body?.nonce));const g=pending.get(n);pending.delete(n);
-    if(!g||g.expires<=Date.now()){error(res,'invalid_request');return;}
+    if(!g||g.expires<=Date.now()){res.status(400).json({error:'invalid_request',error_description:'Authorization form expired or already used. Restart the connection.'});return;}
     if(!eq(sha(str(req.body?.password)),sha(password!))){bad++;error(res,'access_denied',403);return;}
     clean(codes);if(codes.size>=1000){error(res,'temporarily_unavailable',503);return;}
     const code=random();codes.set(sha(code),{...g,expires:Date.now()+120000});
