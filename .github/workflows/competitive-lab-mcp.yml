@@ -20,3 +20,6 @@ jobs:
         run: pnpm --filter deckpal-mcp... --filter @deckpal/sim --filter deckpal install --frozen-lockfile
       - name: Local authenticated MCP protocol smoke test
         run: node apps/mcp/lab/smoke.mjs
+
+      - name: OAuth discovery and PKCE end-to-end
+        run: node apps/mcp/lab/oauth-smoke.mjs
