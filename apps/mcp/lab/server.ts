@@ -1,0 +1,81 @@
+/** Standalone Competitive Lab MCP. No database, account token, or external network calls. */
+import { timingSafeEqual } from 'node:crypto';
+import { createMcpExpressApp } from '@modelcontextprotocol/express';
+import { toNodeHandler } from '@modelcontextprotocol/node';
+import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
+import { z } from 'zod';
+import { FRAMES, META_POOL, metaDeck, metaLabel, deckCoverage, makePilot, simulateAsync, simulatePairedAsync, buildReport, renderReport, buildComparison, renderComparison, type DeckInput } from '../../../packages/sim/src/index.js';
+import { assertCompleteCoverage } from '../../../packages/sim/src/competitive-lab.js';
+
+const entry = z.object({card_id:z.string().min(1).max(50),quantity:z.number().int().min(1).max(60)}).strict();
+const deckSchema = z.object({name:z.string().min(1).max(100),cards:z.array(entry).min(1).max(60)}).strict();
+type List = z.infer<typeof deckSchema>;
+function deck(input: List): DeckInput {
+  const ids = new Set<string>();
+  let n = 0;
+  const cards = input.cards.map(({card_id,quantity})=>{
+    if(ids.has(card_id)) throw new Error('Duplicate card id: '+card_id);
+    ids.add(card_id);
+    const frame=FRAMES[card_id];
+    if(!frame || !Object.hasOwn(FRAMES,card_id)) throw new Error('Missing snapshot card: '+card_id);
+    n+=quantity;
+    return {frame,count:quantity};
+  });
+  if(n!==60) throw new Error('Deck must contain 60 cards, got '+n);
+  return {name:input.name,cards};
+}
+function opponent(id:string): DeckInput {
+  const d=metaDeck(id);
+  if(!d) throw new Error('Unknown or ambiguous meta archetype: '+id);
+  return deck({name:metaLabel(d),cards:d.list.map(([card_id,quantity])=>({card_id,quantity}))});
+}
+const settings={opponent_id:z.string().min(1).max(100),games:z.number().int().min(2).max(100).refine(n=>n%2===0,'Use an even number of games').default(20),seed:z.number().int().min(1).max(2147483647).default(1)};
+const ok=(text:string)=>({content:[{type:'text' as const,text}]});
+const fail=(err:unknown)=>({...ok(err instanceof Error?err.message:String(err)),isError:true as const});
+const annotations={readOnlyHint:true,openWorldHint:false};
+let busy=false;
+async function exclusive(fn:()=>Promise<string>){
+  if(busy) return fail('Simulator busy. Retry later.');
+  busy=true;
+  try{return ok(await fn());}catch(err){return fail(err);}finally{busy=false;}
+}
+export function buildLabServer(): McpServer {
+  const server=new McpServer({name:'pokemon-competitive-lab',version:'0.1.0'},{instructions:'Read-only simulator. All games are CPU simulations; verify deck legality with DeckPal separately. Meta is a dated snapshot, not live. Strict coverage is mandatory; never interpret bot results as human win rates.'});
+  server.registerTool('get_meta_snapshot',{description:'List the dated tournament snapshot and representative archetypes. This is not live data.',annotations},async()=>ok(JSON.stringify({asOf:META_POOL.asOf,window:META_POOL.window,source:META_POOL.source,decks:META_POOL.decks.map(d=>({id:d.id,name:d.name,share:d.share,from:d.from}))})));
+  server.registerTool('check_simulation_coverage',{description:'Check simulator coverage for a 60-card list of snapshot card IDs. Does not verify tournament legality.',annotations,inputSchema:z.object({deck:deckSchema}).strict()},async args=>{
+    try{return ok(JSON.stringify(deckCoverage(deck(args.deck))));}catch(err){return fail(err);}
+  });
+  server.registerTool('simulate_battles',{description:'Strict simulation against one dated meta archetype. Greedy CPU, paired seats, bounded to 100 games and 15 seconds.',annotations,inputSchema:z.object({deck:deckSchema,...settings}).strict()},async args=>exclusive(async()=>{
+    const a=deck(args.deck),b=opponent(args.opponent_id);
+    assertCompleteCoverage([a,b]);
+    const result=await simulateAsync({a,b,games:args.games,seed:args.seed,deadline:Date.now()+15000,pilotFactory:(_s,seed)=>makePilot('greedy',seed)});
+    if(result.games.some(g=>g.reason==='engine error')) throw new Error('Engine error: results rejected.');
+    return 'Meta snapshot: '+META_POOL.asOf+'\n'+renderReport(buildReport({subject:a,opponents:[b],results:[result]}));
+  }));
+  server.registerTool('compare_decks',{description:'Strict paired A/B experiment against one dated archetype. Same seeds and seats, up to 100 games per version, 15-second deadline.',annotations,inputSchema:z.object({a:deckSchema,b:deckSchema,...settings}).strict()},async args=>exclusive(async()=>{
+    const a=deck(args.a),b=deck(args.b),opp=opponent(args.opponent_id);
+    assertCompleteCoverage([a,b,opp]);
+    const pair=await simulatePairedAsync({a,b,opponent:opp,games:args.games,seed:args.seed,deadline:Date.now()+15000,pilotFactory:(_s,seed)=>makePilot('greedy',seed)});
+    if(pair.some(r=>r.games.some(g=>g.reason==='engine error'))) throw new Error('Engine error: comparison rejected.');
+    if(pair[0].played!==pair[1].played) throw new Error('Time limit interrupted a pair. Reduce games and retry.');
+    return 'Meta snapshot: '+META_POOL.asOf+'\n'+renderComparison(buildComparison({a,b,opponents:[opp],results:[pair]}));
+  }));
+  return server;
+}
+
+const secret=process.env.LAB_ACCESS_TOKEN;
+if(!secret || Buffer.byteLength(secret)<32) throw new Error('LAB_ACCESS_TOKEN must be at least 32 bytes.');
+const hosts=(process.env.LAB_ALLOWED_HOSTS??'localhost,127.0.0.1').split(',').map(h=>h.trim()).filter(Boolean);
+if(!hosts.length||hosts.includes('*')) throw new Error('Explicit host allowlist required.');
+const app=createMcpExpressApp({host:'0.0.0.0',allowedHosts:hosts});
+const handler=createMcpHandler(()=>buildLabServer());
+const nodeHandler=toNodeHandler(handler);
+app.get('/health',(_req,res)=>{res.json({ok:true,metaAsOf:META_POOL.asOf});});
+app.use('/mcp',(req,res,next)=>{
+  const actual=Buffer.from(req.header('authorization')??'');
+  const expected=Buffer.from('Bearer '+secret);
+  if(actual.length!==expected.length||!timingSafeEqual(actual,expected)){res.status(401).end();return;}
+  next();
+});
+app.all('/mcp',(req,res)=>{void nodeHandler(req,res,req.body);});
+app.listen(Number(process.env.PORT??3705),process.env.LAB_BIND_HOST??'127.0.0.1',()=>console.log('Competitive Lab listening'));
