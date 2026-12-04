@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { FRAMES, deckCoverage, makePilot, simulateAsync, simulatePairedAsync, buildReport, renderReport, buildComparison, renderComparison, type DeckInput } from '../../../packages/sim/src/index.js';
 import { LAB_DECEMBER } from '../../../packages/sim/src/meta/lab-december.js';
 import { assertCompleteCoverage } from '../../../packages/sim/src/competitive-lab.js';
+import { renderLabDiagnostics } from '../../../packages/sim/src/lab-telemetry.js';
 
 const entry = z.object({card_id:z.string().min(1).max(50),quantity:z.number().int().min(1).max(60)}).strict();
 const deckSchema = z.object({name:z.string().min(1).max(100),cards:z.array(entry).min(1).max(60)}).strict();
@@ -32,7 +33,7 @@ function opponent(id:string): DeckInput {
   if(!d.ready) throw new Error('Opponent has incomplete audited coverage: '+d.name+'; missing '+d.missing.map(x=>x.name).join(', '));
   return deck({name:'December: '+d.name+' ('+d.from.date+', '+d.from.record+')',cards:(d.list as [string,number][]).map(([card_id,quantity])=>({card_id,quantity}))});
 }
-const settings={opponent_id:z.string().min(1).max(100),games:z.number().int().min(2).max(100).refine(n=>n%2===0,'Use an even number of games').default(20),seed:z.number().int().min(1).max(2147483647).default(1)};
+const settings={opponent_id:z.string().min(1).max(100),games:z.number().int().min(2).max(100).refine(n=>n%2===0,'Use an even number of games').default(20),seed:z.number().int().min(1).max(2147483647).default(1),first_pair:z.number().int().min(0).max(1000000).default(0),pilot:z.enum(['greedy','search']).default('greedy')};
 const ok=(text:string)=>({content:[{type:'text' as const,text}]});
 const fail=(err:unknown)=>({...ok(err instanceof Error?err.message:String(err)),isError:true as const});
 const annotations={readOnlyHint:true,openWorldHint:false,destructiveHint:false,idempotentHint:true};
@@ -44,25 +45,26 @@ async function exclusive(fn:()=>Promise<string>){
   try{return ok(await fn());}catch(err){return fail(err);}finally{busy=false;}
 }
 export function buildLabServer(): McpServer {
-  const server=new McpServer({name:'pokemon-competitive-lab',version:'0.1.1'},{instructions:'Read-only simulator. All games are CPU simulations; verify deck legality with DeckPal separately. Meta is a dated snapshot, not live. Strict coverage is mandatory; never interpret bot results as human win rates.'});
+  const server=new McpServer({name:'pokemon-competitive-lab',version:'0.2.0'},{instructions:'Read-only simulator. All games are CPU simulations; verify deck legality with DeckPal separately. Meta is a dated snapshot, not live. Strict coverage is mandatory; never interpret bot results as human win rates.'});
   server.registerTool('get_meta_snapshot',{title:'Get competitive meta snapshot',_meta:authMeta,inputSchema:z.object({}).strict(),description:'List the dated tournament snapshot and representative archetypes. This is not live data.',annotations},async()=>ok(JSON.stringify({asOf:LAB_DECEMBER.asOf,window:LAB_DECEMBER.window,source:LAB_DECEMBER.source,decks:LAB_DECEMBER.decks.map(d=>({id:d.id,name:d.name,share:d.share,from:d.from,ready:d.ready,covered:d.covered,missing:d.missing,approx:d.approx,none:d.none}))})));
   server.registerTool('check_simulation_coverage',{title:'Check simulation coverage',_meta:authMeta,description:'Check simulator coverage for a 60-card list of snapshot card IDs. Does not verify tournament legality.',annotations,inputSchema:z.object({deck:deckSchema}).strict()},async args=>{
     try{return ok(JSON.stringify(deckCoverage(deck(args.deck))));}catch(err){return fail(err);}
   });
-  server.registerTool('simulate_battles',{title:'Simulate Pokemon TCG battles',_meta:authMeta,description:'Strict simulation against one dated meta archetype. Greedy CPU, paired seats, bounded to 100 games and 15 seconds.',annotations,inputSchema:z.object({deck:deckSchema,...settings}).strict()},async args=>exclusive(async()=>{
+  server.registerTool('simulate_battles',{title:'Simulate Pokemon TCG battles',_meta:authMeta,description:'Strict simulation against one dated meta archetype. Greedy CPU by default or bounded own-turn search CPU (slower). Meowscarada-specific telemetry. Paired seats, up to 100 games and 15 seconds.',annotations,inputSchema:z.object({deck:deckSchema,...settings}).strict()},async args=>exclusive(async()=>{
     const a=deck(args.deck),b=opponent(args.opponent_id);
     assertCompleteCoverage([a,b]);
-    const result=await simulateAsync({a,b,games:args.games,seed:args.seed,deadline:Date.now()+15000,pilotFactory:(_s,seed)=>makePilot('greedy',seed)});
+    const result=await simulateAsync({a,b,games:args.games,seed:args.seed,firstPair:args.first_pair,labTelemetry:true,timeBudgetMs:12000,deadline:Date.now()+15000,pilotFactory:(_s,seed)=>makePilot(args.pilot,seed,args.pilot==='search'?{nodes:80,worlds:1,verify:2}:{})});
     if(result.games.some(g=>g.reason==='engine error')) throw new Error('Engine error: results rejected.');
-    return 'Meta snapshot: '+LAB_DECEMBER.asOf+'\n'+renderReport(buildReport({subject:a,opponents:[b],results:[result]}));
+    if(result.played<2||result.played%2||result.games.some(g=>g.reason==='time limit'||g.reason==='decision limit')) throw new Error('Incomplete or aborted seed pair: reduce games or use greedy pilot.');
+    return 'Meta snapshot: '+LAB_DECEMBER.asOf+'\n'+renderReport(buildReport({subject:a,opponents:[b],results:[result]}))+renderLabDiagnostics(result)+'\nSeed pairs: first='+args.first_pair+', next='+(args.first_pair+result.played/2);
   }));
-  server.registerTool('compare_decks',{title:'Compare two Pokemon TCG decks',_meta:authMeta,description:'Strict paired A/B experiment against one dated archetype. Same seeds and seats, up to 100 games per version, 15-second deadline.',annotations,inputSchema:z.object({a:deckSchema,b:deckSchema,...settings}).strict()},async args=>exclusive(async()=>{
+  server.registerTool('compare_decks',{title:'Compare two Pokemon TCG decks',_meta:authMeta,description:'Strict paired A/B experiment against one dated archetype. Same seeds and seats, Meowscarada telemetry, greedy or bounded search CPU, up to 100 games per version, 15-second deadline.',annotations,inputSchema:z.object({a:deckSchema,b:deckSchema,...settings}).strict()},async args=>exclusive(async()=>{
     const a=deck(args.a),b=deck(args.b),opp=opponent(args.opponent_id);
     assertCompleteCoverage([a,b,opp]);
-    const pair=await simulatePairedAsync({a,b,opponent:opp,games:args.games,seed:args.seed,deadline:Date.now()+15000,pilotFactory:(_s,seed)=>makePilot('greedy',seed)});
+    const pair=await simulatePairedAsync({a,b,opponent:opp,games:args.games,seed:args.seed,firstPair:args.first_pair,labTelemetry:true,timeBudgetMs:12000,deadline:Date.now()+15000,pilotFactory:(_s,seed)=>makePilot(args.pilot,seed,args.pilot==='search'?{nodes:80,worlds:1,verify:2}:{})});
     if(pair.some(r=>r.games.some(g=>g.reason==='engine error'))) throw new Error('Engine error: comparison rejected.');
-    if(pair[0].played!==pair[1].played) throw new Error('Time limit interrupted a pair. Reduce games and retry.');
-    return 'Meta snapshot: '+LAB_DECEMBER.asOf+'\n'+renderComparison(buildComparison({a,b,opponents:[opp],results:[pair]}));
+    if(pair[0].played<2||pair[0].played%2||pair[0].played!==pair[1].played||pair.some(r=>r.games.some(g=>g.reason==='time limit'||g.reason==='decision limit'))) throw new Error('Incomplete or aborted paired comparison. Reduce games or use greedy pilot.');
+    return 'Meta snapshot: '+LAB_DECEMBER.asOf+'\n'+renderComparison(buildComparison({a,b,opponents:[opp],results:[pair]}))+pair.map(renderLabDiagnostics).join('')+'\nSeed pairs: first='+args.first_pair+', next='+(args.first_pair+pair[0].played/2);
   }));
   return server;
 }
