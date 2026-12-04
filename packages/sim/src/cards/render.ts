@@ -71,6 +71,7 @@ const colorless = (n: number): string => '{C}'.repeat(Math.max(1, Math.abs(n)));
  * and its section is "opaque": structural problems are reported, not asserted.
  */
 export const CUSTOM_GLOSS: Record<string, (args: Record<string, unknown>) => string> = {
+  'delta.roar': () => 'Look at the top 4 cards of your deck and attach a Basic Energy card you find there to this Pokémon. Shuffle the other cards and put them on the bottom of your deck',
   // lane:charizard
   'charizard.discardEnergyAmong': (a) => `Discard any amount (0 to all) of the Basic ${sym(String(a.type ?? 'Fire') as PType)} Energy cards attached to your Pokémon (the count lands in "${String(a.as ?? 'n')}")`,
   'charizard.moveAllCounters': () => "Move every damage counter from that Pokémon to your opponent's Active Pokémon",
@@ -2073,6 +2074,7 @@ export const SIMILARITY_FLOOR = 0.4;
  * an entry is a claim that the script is right and the check is too blunt.
  */
 export const ROUNDTRIP_ALLOW: Record<string, { problems: string[]; why: string }> = {
+  'me06-101|text': { problems: ['"each" is printed but not rendered'], why: 'The heal expression uses 30 + 30 times count(discard,Tasty Rice Ball), exactly the printed per-copy amount. Scenario test verifies 90 healing with two discarded copies.' },
   // lane:darkrai
   'me05-048|attack:Abyss Eye': {
     problems: ['similarity'],

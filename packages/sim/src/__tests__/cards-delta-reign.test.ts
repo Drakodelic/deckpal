@@ -149,3 +149,37 @@ test('Azurill has a zero-energy attack rather than a free activated Ability',()=
   if(g.decision?.kind==='cards')g.submit([0]);
   assert.equal(g.state.p[0].bench[0]!.energy.length,1);
 });
+
+test('Ruler’s Roar attaches from the top four and preserves the rest of the deck order',()=>{
+  const g=N({active:tank,hand:['Mega Rayquaza ex'],deckTop:[fire,'Tasty Rice Ball','Adventure Lantern','Talonflame ex',lightning]},{active:tank});
+  const before=g.state.p[0].deck.slice();
+  choose(g,'Bench Mega Rayquaza ex');
+  // Accept the optional trigger.
+  if(g.decision?.labels)g.submit([0]);
+  assert.equal(g.state.p[0].bench[0]!.energy.length,1);
+  assert.equal(def(g.ctx,g.state.p[0].bench[0]!.energy[0]!).name,fire);
+  const after=g.state.p[0].deck;
+  assert.deepEqual(after.slice(3),before.slice(0,-4));
+  assert.deepEqual(after.slice(0,3).sort((a,b)=>a-b),before.slice(-4,-1).sort((a,b)=>a-b));
+});
+
+test('Excited Dive requires a Colorless Mega ex and bypasses ordinary evolution',()=>{
+  const g=N({active:tank,hand:['Talonflame ex']},{active:tank});
+  choose(g,'Excited Dive');
+  assert.equal(g.state.p[0].bench.length,1);
+  const blocked=N({active:'Azurill',hand:['Talonflame ex']},{active:tank});
+  assert.ok(!labels(blocked).some(l=>l.includes('Excited Dive')));
+});
+
+test('Adventure Lantern searches one of each Basic Energy type',()=>{
+  const g=N({active:tank,hand:['Adventure Lantern']},{active:tank});
+  choose(g,'Adventure Lantern');
+  if(g.decision?.values){
+    const ls=labels(g);
+    const a=ls.findIndex(l=>l===fire),b=ls.findIndex(l=>l===lightning);
+    assert.ok(a>=0 && b>=0);
+    g.submit([a,b]);
+  }
+  const names=g.state.p[0].hand.map(x=>def(g.ctx,x).name);
+  assert.ok(names.includes(fire)&&names.includes(lightning));
+});
