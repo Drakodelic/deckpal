@@ -34,7 +34,7 @@ try{
  assert.equal((await mcp(key)).status,401);assert.equal((await mcp(access_token+'x')).status,401);
  const mr=await mcp(access_token);assert.equal(mr.status,200);const wire=await mr.text();
  const result=JSON.parse(wire.startsWith('{')?wire:wire.split(/\r?\n/).find(l=>l.startsWith('data:')).slice(5));
- assert.equal(result.result.tools.length,8);
+ assert.equal(result.result.tools.length,10);
  for(const tool of result.result.tools){assert.ok(tool.title);assert.deepEqual(tool._meta.securitySchemes,[{type:'oauth2',scopes:['lab:read']}]);assert.equal(tool.inputSchema.type,'object');}
  assert.ok(result.result.tools.some(t=>t.name==='simulate_battles'));
  console.log('OAuth discovery, redirect allowlist, login, PKCE, one-time code and token gate passed');

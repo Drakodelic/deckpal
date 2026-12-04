@@ -5,3 +5,7 @@
 - New telemetry: Meganium in play, basic Grass seen in hand at own main decisions, first declared attack, Rare Candy played, basic Grass attachment events. These are observational, not proof of successful setup or human win rate.
 - Tournament legality remains external: use DeckPal on every finalist. No deck modifications.
 - Before production: pass simulator typecheck/regression and authenticated MCP smoke; verify OAuth tools/list and Railway CPU/memory/sleep settings. For durable resumable jobs, add a persistent checkpoint store (not included here).
+
+## v0.5.1 checkpoint and resume
+Set LAB_CHECKPOINT_PATH to an absolute filename on an owner-authorized persistent volume. The service writes a private atomic JSON checkpoint after each completed matchup and candidate. With no path, state is process-local; ephemeral disk does not survive redeploys. A restart marks the last running job interrupted; use optimization_status with no job_id to discover it, then resume_optimization. Only the unfinished matchup is replayed; counts are committed at matchup boundaries. Failed/cancelled/interrupted jobs must be resumed or explicitly discarded. A completed job can be replaced. Save/export results before discard or replacement. Checkpoints are bound to the engine revision and configuration; do not reuse across revisions. No infrastructure is created by this code.
+Pair budget is configurable 120–600 seconds. A failed or aborted pair still never contributes a score. The six-hour limit applies per resume session.

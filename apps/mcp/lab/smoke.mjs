@@ -24,7 +24,7 @@ try{
   const init=await call('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'lab-smoke',version:'1'}});
   assert.equal(init.result.serverInfo.name,'pokemon-competitive-lab');
   const list=await call('tools/list');
-  assert.equal(list.result.tools.length,8);
+  assert.equal(list.result.tools.length,10);
   const meta=await call('tools/call',{name:'get_meta_snapshot',arguments:{}});
   assert.ok(meta.result.content[0].text.includes('asOf'));
   const coverage=await call('tools/call',{name:'check_simulation_coverage',arguments:{deck:{name:'fixture',cards:[{card_id:'me06-014',quantity:3},{card_id:'mee-001',quantity:57}]}}});
