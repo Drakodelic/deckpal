@@ -174,11 +174,11 @@ test('Excited Dive requires a Colorless Mega ex and bypasses ordinary evolution'
 test('Adventure Lantern searches one of each Basic Energy type',()=>{
   const g=N({active:tank,hand:['Adventure Lantern']},{active:tank});
   choose(g,'Adventure Lantern');
-  if(g.decision?.values){
+  for(const energy of [fire,lightning]){
+    assert.equal(g.decision?.kind,'cards');
     const ls=labels(g);
-    const a=ls.findIndex(l=>l===fire),b=ls.findIndex(l=>l===lightning);
-    assert.ok(a>=0 && b>=0);
-    g.submit([a,b]);
+    assert.ok(ls.length && ls.every(l=>l===energy));
+    g.submit([0]);
   }
   const names=g.state.p[0].hand.map(x=>def(g.ctx,x).name);
   assert.ok(names.includes(fire)&&names.includes(lightning));
