@@ -35,7 +35,8 @@ function opponent(id:string): DeckInput {
 const settings={opponent_id:z.string().min(1).max(100),games:z.number().int().min(2).max(100).refine(n=>n%2===0,'Use an even number of games').default(20),seed:z.number().int().min(1).max(2147483647).default(1)};
 const ok=(text:string)=>({content:[{type:'text' as const,text}]});
 const fail=(err:unknown)=>({...ok(err instanceof Error?err.message:String(err)),isError:true as const});
-const annotations={readOnlyHint:true,openWorldHint:false};
+const annotations={readOnlyHint:true,openWorldHint:false,destructiveHint:false,idempotentHint:true};
+const authMeta={securitySchemes:[{type:'oauth2',scopes:['lab:read']}]};
 let busy=false;
 async function exclusive(fn:()=>Promise<string>){
   if(busy) return fail('Simulator busy. Retry later.');
@@ -43,19 +44,19 @@ async function exclusive(fn:()=>Promise<string>){
   try{return ok(await fn());}catch(err){return fail(err);}finally{busy=false;}
 }
 export function buildLabServer(): McpServer {
-  const server=new McpServer({name:'pokemon-competitive-lab',version:'0.1.0'},{instructions:'Read-only simulator. All games are CPU simulations; verify deck legality with DeckPal separately. Meta is a dated snapshot, not live. Strict coverage is mandatory; never interpret bot results as human win rates.'});
-  server.registerTool('get_meta_snapshot',{description:'List the dated tournament snapshot and representative archetypes. This is not live data.',annotations},async()=>ok(JSON.stringify({asOf:LAB_DECEMBER.asOf,window:LAB_DECEMBER.window,source:LAB_DECEMBER.source,decks:LAB_DECEMBER.decks.map(d=>({id:d.id,name:d.name,share:d.share,from:d.from,ready:d.ready,covered:d.covered,missing:d.missing,approx:d.approx,none:d.none}))})));
-  server.registerTool('check_simulation_coverage',{description:'Check simulator coverage for a 60-card list of snapshot card IDs. Does not verify tournament legality.',annotations,inputSchema:z.object({deck:deckSchema}).strict()},async args=>{
+  const server=new McpServer({name:'pokemon-competitive-lab',version:'0.1.1'},{instructions:'Read-only simulator. All games are CPU simulations; verify deck legality with DeckPal separately. Meta is a dated snapshot, not live. Strict coverage is mandatory; never interpret bot results as human win rates.'});
+  server.registerTool('get_meta_snapshot',{title:'Get competitive meta snapshot',_meta:authMeta,inputSchema:z.object({}).strict(),description:'List the dated tournament snapshot and representative archetypes. This is not live data.',annotations},async()=>ok(JSON.stringify({asOf:LAB_DECEMBER.asOf,window:LAB_DECEMBER.window,source:LAB_DECEMBER.source,decks:LAB_DECEMBER.decks.map(d=>({id:d.id,name:d.name,share:d.share,from:d.from,ready:d.ready,covered:d.covered,missing:d.missing,approx:d.approx,none:d.none}))})));
+  server.registerTool('check_simulation_coverage',{title:'Check simulation coverage',_meta:authMeta,description:'Check simulator coverage for a 60-card list of snapshot card IDs. Does not verify tournament legality.',annotations,inputSchema:z.object({deck:deckSchema}).strict()},async args=>{
     try{return ok(JSON.stringify(deckCoverage(deck(args.deck))));}catch(err){return fail(err);}
   });
-  server.registerTool('simulate_battles',{description:'Strict simulation against one dated meta archetype. Greedy CPU, paired seats, bounded to 100 games and 15 seconds.',annotations,inputSchema:z.object({deck:deckSchema,...settings}).strict()},async args=>exclusive(async()=>{
+  server.registerTool('simulate_battles',{title:'Simulate Pokemon TCG battles',_meta:authMeta,description:'Strict simulation against one dated meta archetype. Greedy CPU, paired seats, bounded to 100 games and 15 seconds.',annotations,inputSchema:z.object({deck:deckSchema,...settings}).strict()},async args=>exclusive(async()=>{
     const a=deck(args.deck),b=opponent(args.opponent_id);
     assertCompleteCoverage([a,b]);
     const result=await simulateAsync({a,b,games:args.games,seed:args.seed,deadline:Date.now()+15000,pilotFactory:(_s,seed)=>makePilot('greedy',seed)});
     if(result.games.some(g=>g.reason==='engine error')) throw new Error('Engine error: results rejected.');
     return 'Meta snapshot: '+LAB_DECEMBER.asOf+'\n'+renderReport(buildReport({subject:a,opponents:[b],results:[result]}));
   }));
-  server.registerTool('compare_decks',{description:'Strict paired A/B experiment against one dated archetype. Same seeds and seats, up to 100 games per version, 15-second deadline.',annotations,inputSchema:z.object({a:deckSchema,b:deckSchema,...settings}).strict()},async args=>exclusive(async()=>{
+  server.registerTool('compare_decks',{title:'Compare two Pokemon TCG decks',_meta:authMeta,description:'Strict paired A/B experiment against one dated archetype. Same seeds and seats, up to 100 games per version, 15-second deadline.',annotations,inputSchema:z.object({a:deckSchema,b:deckSchema,...settings}).strict()},async args=>exclusive(async()=>{
     const a=deck(args.a),b=deck(args.b),opp=opponent(args.opponent_id);
     assertCompleteCoverage([a,b,opp]);
     const pair=await simulatePairedAsync({a,b,opponent:opp,games:args.games,seed:args.seed,deadline:Date.now()+15000,pilotFactory:(_s,seed)=>makePilot('greedy',seed)});
