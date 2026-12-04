@@ -33,5 +33,10 @@ jobs:
           node --import tsx scripts/roundtrip.ts me06-012
           node --import tsx scripts/roundtrip.ts me06-014
           node --import tsx --test src/__tests__/roundtrip.test.ts
+      - name: Strict coverage and first benchmark
+        working-directory: packages/sim
+        run: |
+          node --import tsx --test src/__tests__/competitive-lab.test.ts
+          node --import tsx scripts/competitive-lab-benchmark.ts
       - name: Simulator regression tests
         run: pnpm --filter @deckpal/sim test
