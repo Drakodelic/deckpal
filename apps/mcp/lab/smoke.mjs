@@ -24,7 +24,7 @@ try{
   const init=await call('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'lab-smoke',version:'1'}});
   assert.equal(init.result.serverInfo.name,'pokemon-competitive-lab');
   const list=await call('tools/list');
-  assert.equal(list.result.tools.length,4);
+  assert.equal(list.result.tools.length,5);
   const meta=await call('tools/call',{name:'get_meta_snapshot',arguments:{}});
   assert.ok(meta.result.content[0].text.includes('asOf'));
   const coverage=await call('tools/call',{name:'check_simulation_coverage',arguments:{deck:{name:'fixture',cards:[{card_id:'me06-014',quantity:3},{card_id:'mee-001',quantity:57}]}}});
@@ -36,5 +36,8 @@ try{
   assert.match(output,/MEOWSCARADA TELEMETRY/);assert.match(output,/"firstBullet"/);assert.match(output,/Seed pairs: first=4, next=5/);
   const cmp=await call('tools/call',{name:'compare_decks',arguments:{a:deck,b:{...deck,name:'Identical control'},...simArgs}});
   assert.ok(!cmp.result.isError,JSON.stringify(cmp.result));assert.equal(cmp.result.content[0].text.split('MEOWSCARADA TELEMETRY').length,3);
+  const weighted=await call('tools/call',{name:'compare_meta',arguments:{a:deck,b:{...deck,name:'Identical control'},opponent_ids:['dragapult-ex'],games_per_opponent:2,seed:17}});
+  assert.ok(!weighted.result.isError,JSON.stringify(weighted.result));const wr=JSON.parse(weighted.result.content[0].text);
+  assert.equal(wr.complete,true);assert.equal(wr.weighted.delta,0);assert.equal(wr.weighted.testedMetaShare,0.0986);assert.equal(wr.weighted.interval,null);
   console.log('MCP smoke checks passed');
 }finally{child.kill();}
