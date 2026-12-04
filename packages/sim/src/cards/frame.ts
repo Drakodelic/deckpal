@@ -99,6 +99,8 @@ export function tagOf(f: CardFrame): 'Ancient' | 'Future' | null {
  * different definitions.
  */
 export function defKey(f: CardFrame): string {
+  // The two halves share text and a script but are not interchangeable physical cards.
+  if (f.cardId === 'me06-094' || f.cardId === 'me06-095') return `${textKey(f)}\u0002${f.cardId}`;
   const t = tagOf(f);
   const k = t ? `${textKey(f)}\u0002${t}` : textKey(f);
   return TERA_PRINTINGS.has(f.cardId) ? `${k}\u0002Tera` : k;

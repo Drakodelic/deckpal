@@ -101,12 +101,13 @@ registerCustom('charizard.blowtorch', (env, s, f, _args, answer) => {
   const pick = opts[i];
   if (!pick) return 'next';
   const owner = env.ctx.owner[pick.card] as Player;
+  const discarded = pick.kind === 'stadium' && s.stadium?.partner !== undefined ? [pick.card, s.stadium.partner] : [pick.card];
   if (pick.kind === 'stadium') {
     s.stadium = null;
   } else {
     for (const sl of allSlots(s.p[o])) if (removeFrom(sl.tools, pick.card) || removeFrom(sl.energy, pick.card)) break;
   }
-  s.p[owner].discard.push(pick.card);
-  emit(env, { type: 'discard', player: owner, cards: [pick.card] });
+  s.p[owner].discard.push(...discarded);
+  emit(env, { type: 'discard', player: owner, cards: discarded });
   return 'next';
 });

@@ -1,0 +1,66 @@
+name: Competitive Lab simulator checks
+on:
+  push:
+    branches: ['competitive-lab/**']
+  pull_request:
+    branches: [main]
+    paths:
+      - 'packages/sim/**'
+      - '.github/workflows/competitive-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  sim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install simulator dependencies
+        run: pnpm --filter @deckpal/sim install --frozen-lockfile
+      - name: Typecheck simulator
+        run: pnpm --filter @deckpal/sim typecheck
+      - name: Delta Reign scenario tests
+        working-directory: packages/sim
+        run: node --import tsx --test src/__tests__/cards-delta-reign.test.ts
+      - name: Printed text round trip
+        working-directory: packages/sim
+        run: |
+          node --import tsx scripts/roundtrip.ts me06-012
+          node --import tsx scripts/roundtrip.ts me06-014
+          node --import tsx --test src/__tests__/roundtrip.test.ts
+      - name: Strict coverage and first benchmark
+        working-directory: packages/sim
+        run: |
+          node --import tsx --test src/__tests__/competitive-lab.test.ts
+          node --import tsx scripts/competitive-lab-benchmark.ts
+      - name: Paired comparison (600 games per version)
+        working-directory: packages/sim
+        run: node --import tsx scripts/competitive-lab-compare.ts
+      - name: December paired comparison (1200 games per version)
+        working-directory: packages/sim
+        run: node --import tsx scripts/competitive-lab-december.ts
+      - name: Catalog stage correction regression (pure, no database)
+        working-directory: packages/sim
+        run: node --import tsx --test ../../apps/sync/src/catalog/__tests__/cardCorrections.test.ts
+      - name: Simulator regression tests
+        run: pnpm --filter @deckpal/sim test
+
+  pilot-calibration:
+    needs: sim
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: pnpm --filter @deckpal/sim install --frozen-lockfile
+      - name: Paired mirror benchmark (96 games)
+        working-directory: packages/sim
+        run: node --import tsx scripts/competitive-lab-pilots.ts

@@ -1,0 +1,43 @@
+name: Competitive Lab MCP smoke
+on:
+  push:
+    branches: ['competitive-lab/**']
+    paths: ['apps/mcp/lab/**', 'scripts/competitive-lab-browser.mjs', '.github/workflows/competitive-lab-mcp.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: pnpm --filter deckpal-mcp... --filter @deckpal/sim --filter deckpal install --frozen-lockfile
+      - name: Local authenticated MCP protocol smoke test
+        run: node apps/mcp/lab/smoke.mjs
+
+      - name: OAuth discovery and PKCE end-to-end
+        run: node apps/mcp/lab/oauth-smoke.mjs
+
+      - name: Install Chromium for browser regression
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Real Chromium OAuth callback test
+        run: node scripts/competitive-lab-browser.mjs
+
+  expert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: pnpm --filter deckpal-mcp... --filter @deckpal/sim --filter deckpal install --frozen-lockfile
+      - name: Real Expert pilot paired smoke
+        run: node apps/mcp/lab/expert-smoke.mjs

@@ -130,6 +130,7 @@ export type Expr =
    * Energy CARDS instead, for text that says "Energy card(s)".
    */
   | { energyOn: SlotRef; type?: PType; cards?: boolean }
+  | { energyInPlay: { zone: SlotZone; type: PType } }
   | { countersOn: SlotRef }
   | { handSize: Who }
   | { deckSize: Who }
@@ -850,6 +851,8 @@ export interface CardScript {
   providesFlex?: { n: number; types: PType[] };
   /** Trainer (Stadium): may be played even though a Stadium was already played this turn (Ange Floette: with `playable` naming the Stadium it replaces). */
   extraStadium?: boolean;
+  /** Two physically distinct halves must be played together as one Stadium. */
+  pairedStadium?: boolean;
   /** "This card can't be put into your hand or deck from the discard pile." (Neutralization Zone, Poké Vital A): effects can't move it from the discard pile there. */
   noRecoverFromDiscard?: boolean;
   /** Energy: "provides every type of Energy but provides only n Energy at a time" (while the holder matches `when`). */ // lane:fighting

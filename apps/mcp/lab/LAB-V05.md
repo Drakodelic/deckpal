@@ -1,0 +1,13 @@
+# Lab v0.5 — optimizer preview
+- start_optimization: bounded deterministic count ranges (including zero/new snapshot IDs), 1–100 distinct candidates, at most 20,000 planned A/B games. Greedy screen; independent validation seed, configurable pilot for finalists. Fixed dated opponent subset; never compare different subsets.
+- optimization_status: job progress, complete rankings, optional candidate detail. cancel_optimization: stop after current atomic pair. One job per process, in-memory only; restarting or sleeping loses progress. Export completed results before starting another job.
+- Pair deadlines: up to 120 seconds in the optimizer, not the existing 15s HTTP tools. An aborted/errored pair fails the job; never contributes a score. Six-hour job limit.
+- New telemetry: Meganium in play, basic Grass seen in hand at own main decisions, first declared attack, Rare Candy played, basic Grass attachment events. These are observational, not proof of successful setup or human win rate.
+- Tournament legality remains external: use DeckPal on every finalist. No deck modifications.
+- Before production: pass simulator typecheck/regression and authenticated MCP smoke; verify OAuth tools/list and Railway CPU/memory/sleep settings. For durable resumable jobs, add a persistent checkpoint store (not included here).
+
+## v0.5.1 checkpoint and resume
+Set LAB_CHECKPOINT_PATH to an absolute filename on an owner-authorized persistent volume. The service writes a private atomic JSON checkpoint after each completed matchup and candidate. With no path, state is process-local; ephemeral disk does not survive redeploys. A restart marks the last running job interrupted; use optimization_status with no job_id to discover it, then resume_optimization. Only the unfinished matchup is replayed; counts are committed at matchup boundaries. Failed/cancelled/interrupted jobs must be resumed or explicitly discarded. A completed job can be replaced. Save/export results before discard or replacement. Checkpoints are bound to the engine revision and configuration; do not reuse across revisions. No infrastructure is created by this code.
+Pair budget is configurable 120–600 seconds. A failed or aborted pair still never contributes a score. The six-hour limit applies per resume session.
+
+A restart recovery smoke exercises a real job and preserves the job ID. The Expert smoke runs a separate real A/B seed pair vs Greedy under a 600s cap (not proof of human strength). Checkpoint results from another revision remain readable but cannot be resumed. The Delta Reign Meowscarada ex catalogue correction is isolated in the sync importer; it has no effect until the actual catalogue is reimported, which must be authorized separately.

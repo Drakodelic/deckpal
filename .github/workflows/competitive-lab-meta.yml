@@ -1,0 +1,42 @@
+name: Competitive Lab current meta audit
+on:
+  push:
+    branches: ['competitive-lab/**']
+    paths: ['.github/workflows/competitive-lab-meta.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install simulator dependencies
+        run: pnpm --filter @deckpal/sim install --frozen-lockfile
+      - name: Fetch recent Standard tournament lists (read-only API)
+        working-directory: packages/sim
+        run: node --import tsx scripts/meta-refresh.ts --days 21 --min-players 32 --top 12
+      - name: Audit current meta coverage (no games, no publication)
+        working-directory: packages/sim
+        run: |
+          node --import tsx --input-type=module <<'JS'
+          import { FRAMES, META_POOL, deckCoverage } from './src/index.ts';
+          console.log('Pool provenance:', JSON.stringify({asOf:META_POOL.asOf,window:META_POOL.window,source:META_POOL.source}));
+          for (const d of META_POOL.decks) {
+            const missing = d.list.filter(([id]) => !FRAMES[id]).map(([id,count])=>({id,count,name:d.names[id]}));
+            const cards = d.list.filter(([id])=>FRAMES[id]).map(([id,count])=>({frame:FRAMES[id],count}));
+            const c = deckCoverage({name:d.name,cards});
+            console.log('META_AUDIT',JSON.stringify({name:d.name,id:d.id,share:d.share,from:d.from,covered:c.covered,total:60,missing,approx:c.approx,none:c.none,ready:!missing.length&&c.covered===60,list:d.list}));
+          }
+          JS
+      - name: Upload refreshed candidate pool for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: candidate-meta-pool
+          path: packages/sim/src/meta/data.ts
+          retention-days: 7

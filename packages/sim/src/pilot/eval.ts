@@ -11,9 +11,9 @@
  * pass a variant per profile.
  */
 import { def, type Env } from '../context.js';
-import { energyUnits, statics, type LiveStatic } from '../query.js';
+import { canPayAttack, energyUnits, statics, type LiveStatic } from '../query.js';
 import { ASLEEP, BURNED, CONFUSED, PARALYZED, POISONED, type GameState, type Player, type Slot } from '../types.js';
-import { allSlots, bestAttack, facts, handHasEnergy, hpLeft, opp, prizeValue, topCard } from './knowledge.js';
+import { allSlots, bestAttack, facts, handHasEnergy, hpLeft, opp, prizeValue, topCard, throughPipeline } from './knowledge.js';
 
 export interface EvalWeights {
   win: number;
@@ -66,6 +66,8 @@ export interface EvalWeights {
   /** Per Energy unit attached to a Pokémon, up to its largest attack cost (Bench counts this fraction). */
   energy: number;
   energyBench: number;
+  /** Opt-in laboratory bonus for payable Magical Bullet bench threats. Zero preserves upstream evaluation. */
+  benchSpread?: number;
 }
 
 export const DEFAULT_WEIGHTS: EvalWeights = {
@@ -120,6 +122,7 @@ function offence(
   let ko = 0;
   let bestPower = 0;
   let bestMissing = 99;
+  let bestSpread = 0;
   const fx = facts(env.ctx);
   // The Knock Out that needs the next attachment counts in full unless it is my own and my hand has no Energy for it.
   const pAttach = p === viewer && !handHasEnergy(env, s, p) ? w.koNoEnergy : 1;
@@ -134,10 +137,25 @@ function offence(
     const pw = Math.min(t.dmg >= tLeft ? tLeft : t.dmg, 400) * disc * f;
     if (pw > bestPower) bestPower = pw;
     if (t.missing < bestMissing) bestMissing = t.missing;
+    if (w.benchSpread) {
+      const d = def(env.ctx, topCard(sl));
+      const i = d.name === 'Meowscarada ex' ? d.attacks.findIndex(a => a.name === 'Magical Bullet') : -1;
+      if (i >= 0 && canPayAttack(env, s, sl, i, energyUnits(env, sl, s, all), all)) {
+        for (const victim of them.bench) {
+          if (victim.damage <= 0) continue;
+          const left = hpLeft(env, s, victim, all);
+          if (left <= 0) continue;
+          const damage = throughPipeline(env, s, sl, p, victim, 120, all);
+          // Not additive across targets or attackers: one extra target per attack.
+          const value = Math.min(left, damage) / 120 + (damage >= left ? prizeValue(env, victim) : 0);
+          bestSpread = Math.max(bestSpread, f * value);
+        }
+      }
+    }
   };
   if (me.active) consider(me.active, false);
   for (const b of me.bench) consider(b, true);
-  let score = bestPower * w.power;
+  let score = bestPower * w.power + bestSpread * (w.benchSpread ?? 0) * (movesNext ? 1 : 0.5);
   if (bestMissing < 99) score -= Math.min(bestMissing, 4) * w.energyShort;
   if (ko > 0) {
     const tw = movesNext ? w.threatNow : w.threatLater;

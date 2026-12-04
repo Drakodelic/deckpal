@@ -761,6 +761,7 @@ export function legalActions(env: Env, s: GameState, p: Player): Action[] {
         // Ange Floette may be played over a Prism Tower even though a Stadium was played this turn.
         if ((ps.stadiumPlayed && !d.script?.extraStadium) || noStadium) continue;
         if (s.stadium && def(env.ctx, s.stadium.card).name === d.name) continue;
+        if (d.script?.pairedStadium && (d.id !== 'me06-094' || !ps.hand.some(h => def(env.ctx, h).id === 'me06-095'))) continue;
         if (once(`t${d.idx}`)) out.push({ t: 'trainer', card: c });
       } else if (d.ttype === 'tool') {
         // Pokémon Tools are their own Trainer category, not Items: an Item lock (Itchy Pollen) does not stop them, a Tool lock does.
@@ -860,7 +861,7 @@ function pushFrame(s: GameState, f: Omit<Frame, 'pc'> & { pc?: number }): void {
  * Seismitoad, Quaking Fist: "whenever they try to use a Trainer card from their hand, they flip a coin. If tails, ... discards that
  * Trainer card instead of using it." True when the card was discarded: it never reaches the table (no effect, not played this turn).
  */
-function trainerIntercepted(env: Env, s: GameState, p: Player, card: number): boolean {
+function trainerIntercepted(env: Env, s: GameState, p: Player, card: number, partner?: number): boolean {
   if (!staticMayExist(env, s, 'trainerCoinFlip')) return false;
   let tails = false;
   for (let n =trainerCoinFlips(p, statics(env, s)); n > 0; n--) if (!flipCoin(env, s, p)) tails = true;
@@ -868,7 +869,8 @@ function trainerIntercepted(env: Env, s: GameState, p: Player, card: number): bo
   const ps = s.p[p];
   leaveHand(ps, card);
   ps.discard.push(card);
-  emit(env, { type: 'discard', player: p, cards: [card] });
+  if (partner !== undefined) { leaveHand(ps, partner); ps.discard.push(partner); }
+  emit(env, { type: 'discard', player: p, cards: partner === undefined ? [card] : [card, partner] });
   return true;
 }
 
@@ -926,9 +928,12 @@ function doAction(env: Env, s: GameState, a: Action): void {
     }
     case 'trainer': {
       const d = def(env.ctx, a.card);
-      if (trainerIntercepted(env, s, p, a.card)) return;
+      const partner = d.script?.pairedStadium ? ps.hand.find(h => def(env.ctx, h).id === 'me06-095') : undefined;
+      if (d.script?.pairedStadium && (d.id !== 'me06-094' || partner === undefined)) throw Error('Legendary Pyroduct requires both halves');
+      if (trainerIntercepted(env, s, p, a.card, partner)) return;
       leaveHand(ps, a.card);
       played(ps, a.card);
+      if (partner !== undefined) { leaveHand(ps, partner); played(ps, partner); }
       emit(env, { type: 'play_trainer', player: p, card: a.card });
       if (d.ttype === 'supporter') ps.supporterPlayed = true;
       if (d.ttype === 'stadium') {
@@ -936,9 +941,9 @@ function doAction(env: Env, s: GameState, a: Action): void {
         if (s.stadium) {
           // A Stadium that changes Bench sizes leaves: its player is the one who discards first (enforceBenchLimit).
           if (def(env.ctx, s.stadium.card).statics.some((x) => x.effect.k === 'benchSize')) s.benchOwner = s.stadium.owner;
-          s.p[s.stadium.owner].discard.push(s.stadium.card);
+          s.p[s.stadium.owner].discard.push(s.stadium.card, ...(s.stadium.partner === undefined ? [] : [s.stadium.partner]));
         }
-        s.stadium = { card: a.card, owner: p };
+        s.stadium = { card: a.card, owner: p, ...(partner === undefined ? {} : { partner }) };
         // "Once during each player's turn" is the Stadium card's own: a new Stadium can be used even after its player used the old one
         // this turn (Compendium #926).
         ps.stadiumAbilityUsed = false;

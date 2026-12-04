@@ -34,6 +34,7 @@ import { playOut, playOutAsync, yieldToEventLoop } from './play.js';
 import type { Pilot } from './pilot/types.js';
 import { deriveSeed } from './rng.js';
 import type { GameEvent, Player } from './types.js';
+import { labObserver, type LabMilestones } from './lab-telemetry.js';
 
 /** 0 = deck A (the subject), 1 = deck B (the opponent). */
 export type Side = 0 | 1;
@@ -54,6 +55,8 @@ export interface SimulateOptions {
    * the same games as one batch of both. GameSummary.pair is this absolute index. Default 0.
    */
   firstPair?: number;
+  /** Opt-in Meowscarada metrics for deck A, without changing its pilot. */
+  labTelemetry?: boolean;
   /** Default: the own-turn search pilot (makePilot("search")). */
   pilotFactory?: PilotFactory;
   /** Stop starting new pairs once this much time is spent. Default: no limit. */
@@ -108,6 +111,7 @@ export interface GameSummary {
   /** Cards each side drew or searched into hand, with the own turn it first did (0 = opening hand). */
   seen: [FirstTurns, FirstTurns];
   mulligans: [number, number];
+  lab?: LabMilestones;
   /** The engine error, for reason 'engine error'. */
   error?: string;
 }
@@ -177,12 +181,18 @@ export function runSimulation(opts: SimulateOptions): Simulation {
     const ctx = aFirst ? ctxAB : ctxBA;
     const seatOfA: Player = aFirst ? 0 : 1;
     const sideOf = (p: Player): Side => (p === seatOfA ? 0 : 1);
-    const pilotA = factory(0, deriveSeed(gameSeed, aFirst ? 101 : 201));
+    const observer = opts.labTelemetry ? labObserver(seatOfA) : null;
+    const rawA = factory(0, deriveSeed(gameSeed, aFirst ? 101 : 201));
+    const pilotA = observer ? observer.wrap(rawA) : rawA;
     const pilotB = factory(1, deriveSeed(gameSeed, aFirst ? 102 : 202));
     pilotName ??= pilotA.name === pilotB.name ? pilotA.name : `${pilotA.name} vs ${pilotB.name}`;
     const pilots: [Pilot, Pilot] = aFirst ? [pilotA, pilotB] : [pilotB, pilotA];
     const game = new Game(ctx, null, gameSeed);
-    const finish = (error?: string) => summarize(ctx, game, { pair, seed: gameSeed, aFirst, sideOf, seatOfA, error });
+    const finish = (error?: string) => {
+      const summary = summarize(ctx, game, { pair, seed: gameSeed, aFirst, sideOf, seatOfA, error });
+      if(observer && !error) summary.lab = observer.finish(game);
+      return summary;
+    };
     return { game, pilots, finish };
   };
   const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
