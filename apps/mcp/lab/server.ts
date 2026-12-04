@@ -75,7 +75,7 @@ const app=createMcpExpressApp({host:'0.0.0.0',allowedHosts:hosts});
 const handler=createMcpHandler(()=>buildLabServer());
 const nodeHandler=toNodeHandler(handler);
 app.get('/health',(_req,res)=>{res.json({ok:true,metaAsOf:LAB_DECEMBER.asOf});});
-if(origin) app.use('/mcp',mountLabOAuth(app,origin,process.env.LAB_OWNER_PASSWORD));
+if(origin) app.use('/mcp',mountLabOAuth(app,origin,process.env.LAB_OWNER_PASSWORD,secret));
 else app.use('/mcp',(req,res,next)=>{
   const actual=Buffer.from(req.header('authorization')??'');
   const expected=Buffer.from('Bearer '+secret);
