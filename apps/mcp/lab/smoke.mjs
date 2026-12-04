@@ -24,7 +24,7 @@ try{
   const init=await call('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'lab-smoke',version:'1'}});
   assert.equal(init.result.serverInfo.name,'pokemon-competitive-lab');
   const list=await call('tools/list');
-  assert.equal(list.result.tools.length,5);
+  assert.equal(list.result.tools.length,8);
   const meta=await call('tools/call',{name:'get_meta_snapshot',arguments:{}});
   assert.ok(meta.result.content[0].text.includes('asOf'));
   const coverage=await call('tools/call',{name:'check_simulation_coverage',arguments:{deck:{name:'fixture',cards:[{card_id:'me06-014',quantity:3},{card_id:'mee-001',quantity:57}]}}});
@@ -39,5 +39,16 @@ try{
   const weighted=await call('tools/call',{name:'compare_meta',arguments:{a:deck,b:{...deck,name:'Identical control'},opponent_ids:['dragapult-ex'],games_per_opponent:2,seed:17}});
   assert.ok(!weighted.result.isError,JSON.stringify(weighted.result));const wr=JSON.parse(weighted.result.content[0].text);
   assert.equal(wr.complete,true);assert.equal(wr.weighted.delta,0);assert.equal(wr.weighted.testedMetaShare,0.0986);assert.equal(wr.weighted.interval,null);
+  const started=await call('tools/call',{name:'start_optimization',arguments:{baseline:deck,ranges:[{card_id:'me06-013',min:3,max:3},{card_id:'mee-001',min:2,max:2}],candidates:1,finalists:1,opponent_ids:['dragapult-ex'],screen_games:2,validation_games:2,seed:19,validation_seed:20,validation_pilot:'greedy'}});
+  assert.ok(!started.result.isError,JSON.stringify(started.result));
+  const job=JSON.parse(started.result.content[0].text);assert.equal(job.generated,1);
+  let done;
+  for(let i=0;i<120;i++){
+    const status=await call('tools/call',{name:'optimization_status',arguments:{job_id:job.id}});
+    assert.ok(!status.result.isError,JSON.stringify(status.result));done=JSON.parse(status.result.content[0].text);
+    if(done.state!=='running')break;
+    await new Promise(r=>setTimeout(r,250));
+  }
+  assert.equal(done.state,'completed',JSON.stringify(done));assert.equal(done.games,8);assert.equal(done.validation.length,1);
   console.log('MCP smoke checks passed');
 }finally{child.kill();}
