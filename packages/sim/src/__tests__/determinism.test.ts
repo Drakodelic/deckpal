@@ -31,46 +31,48 @@ function hashGame(i: number): string {
   return h.digest('hex').slice(0, 16);
 }
 
+// v0.4: intentional target-aware pilot damage estimation correction.
+// Values from CI run 47385443012; repeat each seed below to confirm reproducibility.
 const GOLDEN: string[] = [
-  'ffa23bd9350201c0',
+  '15a7df9532c471ba',
   '463875b18814e9fa',
   '99322547f6eea095',
   'aa539e53fdf96adf',
   'dcc5ac3125accd87',
-  'cf4bd8674362d1d4',
-  '9777cdd599022455',
-  'aeea45828c74b302',
-  'fa2b406497358926',
-  '59bff6fd7dccf425',
-  'd580f4fcb7622cf8',
+  'b593604273f61512',
+  '055827c938dc7586',
+  '24c29969750d08f6',
+  '23ef9a2b552ce1af',
+  'c57a5370641dba5f',
+  'b1b4f3df05991f7e',
   '34e358e2e1763e8b',
-  '089cc930aa4f2de3',
+  'be8711f982fb1de9',
   'e992aab78bd33ef7',
   '185ccabccfb80336',
-  'f613198e4cccf0d1',
+  '4dcf805edb9d54ef',
   'dc075e4945d5fc83',
-  'c1d04423693886d9',
-  '5e46bef910990cde',
+  '034e44821e539f37',
+  '4756a08e3fcd6222',
   '3ed9aa059fe450f5',
   '058931d5ab07bd6e',
-  '9e27f98472bc1c93',
-  '782aa5bb538e36b5',
-  'e7eed1854dba6454',
-  '435885a9a359a7c6',
-  '0b539a6fdda08276',
+  '3b74920f7b399a5d',
+  '19a63ccd8d1e4705',
+  '3cf599650964bdeb',
+  '461d85fa7a56804f',
+  '5a455595abe169c6',
   'a04f6d9e361139b2',
   '36953fd9be87043b',
-  '992d81905c5eb756',
-  'b81b3e7a4537fc92',
+  '259c54b569019a68',
+  '8776f264c4763956',
   'e881e76ff867e560',
-  'c8605ee094b89589',
-  '98d4827514d954b8',
-  '99e37bfda6dcc2a2',
+  'be4cea372019cc32',
+  'cc9d53347f842f53',
+  '86ee0999f3bbe308',
   '5d5f6753834b926f',
-  '1188d40bf5813ab0',
+  '0c004574b9b141bf',
   '21df4f4eb88747f8',
   '7a470169ab4ea133',
-  '4d1701c8edc02037',
+  'de4197e6c6a4bafe',
   'b4e6fab87435e66f',
 ];
 
@@ -81,4 +83,6 @@ test('seeded meta games produce byte-identical event logs', () => {
     return;
   }
   assert.deepEqual(got, GOLDEN);
+  const repeated = Array.from({ length: GAMES }, (_, i) => hashGame(i));
+  assert.deepEqual(repeated, got, 'Identical seeds and pilots must reproduce identical full event logs');
 });
